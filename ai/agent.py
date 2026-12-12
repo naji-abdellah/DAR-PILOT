@@ -26,6 +26,18 @@ from backend import services
 # Maximum number of tool iterations per conversation
 MAX_ITERATIONS = 5
 
+# Versioned system prompt, resolved from the repo root so it loads whatever
+# the working directory is.
+SYSTEM_PROMPT_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "prompts", "agent_system_v2.txt",
+)
+
+# Code-block label the LLM uses for tool calls. Deliberately a made-up word:
+# Gemini treats "tool_code" as its own native function-call format and fails
+# with MALFORMED_FUNCTION_CALL when no functions are declared.
+TOOL_CALL_MARKER = "darpilot_tool"
+
 # Allowed tool names (allowlist)
 ALLOWED_TOOLS = frozenset(["search_listings", "create_lead", "book_visit", "escalate_to_human"])
 
@@ -472,7 +484,7 @@ class Agent:
     def _build_system_prompt(self) -> str:
         """Load system prompt from versioned file."""
         try:
-            with open("prompts/agent_system_v1.txt", "r", encoding="utf-8") as f:
+            with open(SYSTEM_PROMPT_PATH, "r", encoding="utf-8") as f:
                 return f.read().strip()
         except FileNotFoundError:
             return self._default_system_prompt()
@@ -508,10 +520,9 @@ class Agent:
         return "\n".join(lines)
 
     def _extract_tool_calls(self, text: str) -> List[Dict[str, Any]]:
-        """Extract tool calls from LLM response. Expects JSON in ```tool_code``` blocks."""
+        """Extract tool calls from LLM response: JSON in TOOL_CALL_MARKER blocks."""
         calls = []
-        # Look for tool calls in code blocks marked as tool_code
-        pattern = r"```tool_code\s*(\{.*?\})\s*```"
+        pattern = rf"```{TOOL_CALL_MARKER}\s*(\{{.*?\}})\s*```"
         matches = re.findall(pattern, text, re.DOTALL)
         for match in matches:
             try:

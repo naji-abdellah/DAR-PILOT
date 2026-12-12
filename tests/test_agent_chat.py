@@ -17,7 +17,7 @@ os.environ["DARPILOT_SECRET_KEY"] = "test-secret-do-not-use-in-production"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from ai.agent import ALLOWED_TOOLS, Agent, tools_for_role  # noqa: E402
+from ai.agent import ALLOWED_TOOLS, TOOL_CALL_MARKER, Agent, tools_for_role  # noqa: E402
 from ai.llm import FakeLLMClient, LLMClient  # noqa: E402
 from backend import auth, routes, services  # noqa: E402
 from backend.app import app  # noqa: E402
@@ -35,7 +35,7 @@ class ScriptedLLM(LLMClient):
 
 
 def tool_call(tool: str, args: str) -> str:
-    return f'```tool_code\n{{"tool": "{tool}", "args": {args}}}\n```'
+    return f'```{TOOL_CALL_MARKER}\n{{"tool": "{tool}", "args": {args}}}\n```'
 
 
 BOOK_VISIT = tool_call(
@@ -242,3 +242,20 @@ def test_blocked_chat_has_no_provider(client, monkeypatch):
     )
     assert resp.json()["blocked"] is True
     assert resp.json()["provider"] is None
+
+
+# ── Tool-call marker (Gemini rejected "tool_code" as MALFORMED_FUNCTION_CALL) ──
+
+
+def test_system_prompt_uses_the_neutral_tool_marker():
+    prompt = Agent(llm_client=FakeLLMClient())._build_system_prompt()
+    assert f"```{TOOL_CALL_MARKER}" in prompt
+    assert "tool_code" not in prompt
+
+
+def test_only_the_neutral_marker_is_parsed():
+    agent = Agent(llm_client=FakeLLMClient())
+    ok = agent._extract_tool_calls(tool_call("search_listings", '{"query": "riad"}'))
+    assert ok == [{"tool": "search_listings", "args": {"query": "riad"}}]
+    old = '```tool_code\n{"tool": "search_listings", "args": {"query": "riad"}}\n```'
+    assert agent._extract_tool_calls(old) == []
