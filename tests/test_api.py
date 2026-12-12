@@ -16,6 +16,7 @@ os.environ["DARPILOT_DB_PATH"] = tempfile.mkstemp(suffix=".db")[1]
 os.environ["DARPILOT_SECRET_KEY"] = "test-secret-do-not-use-in-production"
 # High login rate limit so the test suite isn't throttled (5/min is for prod).
 os.environ["DARPILOT_LOGIN_RATE_LIMIT"] = "100/minute"
+os.environ["DARPILOT_REGISTER_RATE_LIMIT"] = "100/minute"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -613,6 +614,47 @@ def test_login_with_overlong_password_is_401_not_500(client):
     register_and_login(client, username="bob", role="viewer")
     resp = client.post("/auth/login", json={"username": "bob", "password": "b" * 200})
     assert resp.status_code == 401
+
+
+# ── Registration: duplicates, no echoed input, rate limit ────────────────
+
+
+def _register(client, username, email, password="Password123!"):
+    return client.post("/auth/register",
+                       json={"username": username, "email": email, "password": password})
+
+
+def test_register_duplicate_username_is_409_not_500(client):
+    assert _register(client, "dup", "dup1@example.com").status_code == 201
+    resp = _register(client, "dup", "dup2@example.com")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Username or email is already taken"
+
+
+def test_register_duplicate_email_is_409(client):
+    assert _register(client, "first", "same@example.com").status_code == 201
+    assert _register(client, "second", "same@example.com").status_code == 409
+
+
+def test_validation_error_does_not_echo_the_password(client):
+    secret = "TooShort"[:7]  # 7 characters: below the 8 minimum
+    resp = _register(client, "echo", "echo@example.com", password=secret)
+    assert resp.status_code == 422
+    assert secret not in resp.text
+    detail = resp.json()["detail"][0]
+    assert set(detail) == {"loc", "msg", "type"}
+    assert detail["loc"][-1] == "password"
+
+
+def test_register_is_rate_limited(client, monkeypatch):
+    from backend import routes
+    routes.limiter.reset()
+    monkeypatch.setenv("DARPILOT_REGISTER_RATE_LIMIT", "2/minute")
+    try:
+        codes = [_register(client, f"rl{i}", f"rl{i}@example.com").status_code for i in range(3)]
+    finally:
+        routes.limiter.reset()
+    assert codes == [201, 201, 429]
 
 
 # ── /security/* is admin only (the body chooses user_id, ip and payload) ──

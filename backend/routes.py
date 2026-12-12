@@ -76,6 +76,11 @@ def _user_or_ip_key(request: Request) -> str:
     return get_remote_address(request)
 
 
+def _register_rate_limit() -> str:
+    """Per IP; read at request time, like the chat limit."""
+    return os.environ.get("DARPILOT_REGISTER_RATE_LIMIT", "5/minute")
+
+
 def _chat_rate_limit() -> str:
     """Read at request time, so it can be changed without re-importing."""
     return os.environ.get("DARPILOT_CHAT_RATE_LIMIT", "10/minute")
@@ -85,7 +90,8 @@ def _chat_rate_limit() -> str:
 
 
 @router.post("/auth/register", response_model=dict, status_code=201)
-def register(payload: UserRegister):
+@limiter.limit(_register_rate_limit)
+def register(request: Request, payload: UserRegister):
     """Create a new user account. Password is hashed server-side.
 
     Self-registration is forced to 'viewer' role. Admin/agent accounts
@@ -99,6 +105,10 @@ def register(payload: UserRegister):
             password=payload.password,
             role="viewer",  # Always force viewer for self-registration
         )
+    except services.AccountTakenError as e:
+        # Says "taken" (it reveals that the account exists): a registration
+        # form has to, and the rate limit above slows down probing.
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

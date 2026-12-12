@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -36,12 +35,10 @@ def create_user(username: str, email: str, password: str, role: str) -> dict:
     if role not in PRIVILEGED_ROLES:
         raise ValueError(f"role must be one of {PRIVILEGED_ROLES}")
     init_db()
-    try:
-        return services.register_user_account(
-            username=username, email=email, password=password, role=role
-        )
-    except sqlite3.IntegrityError as exc:
-        raise ValueError("username or email is already taken") from exc
+    # A taken username or email raises services.AccountTakenError (a ValueError).
+    return services.register_user_account(
+        username=username, email=email, password=password, role=role
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -44,6 +45,20 @@ def create_app() -> FastAPI:
             status_code=429,
             content={"detail": "Rate limit exceeded. Try again later."},
         )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_handler(request: Request, exc: RequestValidationError):
+        """422 without echoing the submitted values.
+
+        FastAPI's default response repeats each invalid value ("input"), so a
+        rejected registration would send the password back, where proxies or
+        browser tools may log it. Keep only where and why it failed.
+        """
+        errors = [
+            {"loc": err.get("loc"), "msg": err.get("msg"), "type": err.get("type")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     # CORS — strict: only known origins. Override via DARPILOT_CORS_ORIGINS
     # (comma-separated). Defaults to no origins (locked down).
