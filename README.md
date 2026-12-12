@@ -202,7 +202,7 @@ npm run build
 
 | Feature | Implementation |
 |---------|----------------|
-| **Prompt Injection Defense** | Server-side controls (roles, tool allowlist, human approval, lead contact rule) plus a regex input filter; red team: 9/17 development and 5/10 held-out attacks stopped with a fully hijacked model; 16/17 and 9/10 with the real Gemini model |
+| **Prompt Injection Defense** | Server-side controls (roles, tool allowlist, human approval, lead contact rule) plus a regex input filter; red team: 9/17 development and 5/10 held-out attacks stopped with a fully hijacked model; 16/17 and 9/10 with the real Gemini model in M9 (17/17 on the development set after M11.5, with the control run) |
 | **SQL Injection Prevention** | 100% parameterized queries, Pydantic validation |
 | **RBAC** | Admin/Agent/Viewer enforced server-side |
 | **PII Protection** | Emails and phones replaced by placeholders before LLM calls; restored only to save a lead the user asked for |
