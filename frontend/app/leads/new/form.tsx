@@ -1,26 +1,38 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 
-export default function LeadFormPage({
-  defaultListingId,
-}: {
-  defaultListingId?: number;
-}) {
-  const router = useRouter();
-  const [form, setForm] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    message: "",
-    listing_id: defaultListingId,
-    status: "new" as const,
-  });
+// Same limits as the server (backend/services.py), so the browser stops an
+// oversized value before the request. The server still checks.
+const LIMITS = { name: 100, email: 255, phone: 20, message: 2000 };
+
+const EMPTY = { name: "", phone: "", email: "", message: "" };
+
+export default function LeadForm({ defaultListingId }: { defaultListingId?: number }) {
+  const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  const set = (field: keyof typeof EMPTY) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm({ ...form, [field]: e.target.value });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,18 +44,11 @@ export default function LeadFormPage({
         phone: form.phone || undefined,
         email: form.email,
         message: form.message,
-        listing_id: form.listing_id,
-        status: form.status,
+        listing_id: defaultListingId,
+        status: "new", // the server forces "new" anyway
       });
       setSuccess(true);
-      setForm({
-        name: "",
-        phone: "",
-        email: "",
-        message: "",
-        listing_id: defaultListingId,
-        status: "new",
-      });
+      setForm(EMPTY);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send message");
     } finally {
@@ -53,76 +58,84 @@ export default function LeadFormPage({
 
   if (success) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold text-green-600">Message sent!</h1>
-        <p className="mt-2 text-muted-foreground">An agent will get back to you shortly.</p>
-        <button
-          onClick={() => router.push("/listings")}
-          className="mt-6 inline-block px-4 py-2 border rounded hover:bg-blue-700 hover:text-white transition-colors"
-        >
-          Browse listings
-        </button>
+      <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
+        <Card className="items-center text-center">
+          <CardHeader className="w-full items-center">
+            <CheckCircle2 className="size-10 text-emerald-600" aria-hidden />
+            <CardTitle className="text-xl">Message sent</CardTitle>
+            <CardDescription>An agent will get back to you shortly.</CardDescription>
+          </CardHeader>
+          <CardFooter className="w-full justify-center gap-2">
+            <Link href="/listings" className={buttonVariants({ variant: "outline" })}>
+              Browse listings
+            </Link>
+            <Button variant="ghost" onClick={() => setSuccess(false)}>
+              Send another
+            </Button>
+          </CardFooter>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <h1 className="text-2xl font-bold mb-6">Contact an agent</h1>
-      {error && (
-        <div className="mb-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-100">{error}</div>
-      )}
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium mb-1">Full name</label>
-          <input
-            className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Youssef Benali"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Email</label>
-          <input
-            type="email"
-            className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            placeholder="youssef@example.com"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Phone (optional)</label>
-          <input
-            type="tel"
-            className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-            placeholder="0612345678"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Message</label>
-          <textarea
-            className="w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            value={form.message}
-            onChange={(e) => setForm({ ...form, message: e.target.value })}
-            placeholder="I am interested in this listing..."
-            rows={4}
-          />
-        </div>
-        <input type="hidden" name="listing_id" value={String(form.listing_id ?? "")} />
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full bg-blue-600 text-white px-4 py-2 rounded font-medium disabled:opacity-50 hover:bg-blue-700 transition-colors"
-        >
-          {loading ? "Sending..." : "Send message"}
-        </button>
-      </form>
+    <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Contact an agent</CardTitle>
+          <CardDescription>
+            {defaultListingId
+              ? `About listing #${defaultListingId}. An agent will reply by email or phone.`
+              : "Tell us what you are looking for. An agent will reply by email or phone."}
+          </CardDescription>
+        </CardHeader>
+
+        <form onSubmit={handleSubmit}>
+          <CardContent className="flex flex-col gap-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="name">Full name</Label>
+              <Input id="name" value={form.name} onChange={set("name")} autoComplete="name"
+                     placeholder="Youssef Benali" maxLength={LIMITS.name} required />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" value={form.email} onChange={set("email")}
+                     autoComplete="email" placeholder="youssef@example.com"
+                     maxLength={LIMITS.email} required />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="phone">
+                Phone <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input id="phone" type="tel" value={form.phone} onChange={set("phone")}
+                     autoComplete="tel" placeholder="0612345678" maxLength={LIMITS.phone} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="message">Message</Label>
+              <Textarea id="message" value={form.message} onChange={set("message")} rows={4}
+                        placeholder="I am interested in this listing..."
+                        maxLength={LIMITS.message} />
+              <p className="text-right text-xs text-muted-foreground">
+                {form.message.length}/{LIMITS.message}
+              </p>
+            </div>
+          </CardContent>
+
+          <CardFooter className="mt-2">
+            <Button type="submit" size="lg" className="w-full" disabled={loading}>
+              {loading && <Loader2 className="animate-spin" data-icon="inline-start" />}
+              {loading ? "Sending..." : "Send message"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
     </div>
   );
 }
