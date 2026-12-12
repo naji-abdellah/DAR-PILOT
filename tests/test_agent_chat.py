@@ -309,6 +309,33 @@ def test_lead_gets_the_real_email_the_llm_never_sees(client, monkeypatch):
     assert "0612345678" not in audit_details()
 
 
+def test_audit_log_keeps_no_name_message_or_grouped_phone(client, monkeypatch):
+    """A lead's name, message and a phone written in groups never reach the
+    audit log; the entry points to the lead by id instead."""
+    llm = RecordingLLM(
+        tool_call("create_lead", '{"name": "Yasmine Alaoui", "email": "[EMAIL_1]", '
+                                 '"phone": "[PHONE_1]", "message": "J\'habite 12 rue des Roses"}'),
+        "C'est noté.",
+    )
+    use_llm(monkeypatch, llm)
+    headers, _ = make_user("viewer")
+    resp = client.post("/agent/chat", headers=headers, json={
+        "message": "Yasmine ici: yasmine@example.com, 06 12 34 56 78",
+    })
+    assert resp.status_code == 200
+    assert leads_in_db() == [("Yasmine Alaoui", "yasmine@example.com", "06 12 34 56 78")]
+    assert "06 12 34 56 78" not in "\n".join(llm.prompts)  # the LLM saw a placeholder
+
+    logged = audit_details()
+    for personal in ("Yasmine", "Alaoui", "yasmine@example.com", "06 12 34 56 78", "rue des Roses"):
+        assert personal not in logged
+    with sqlite3.connect(str(DB_PATH)) as conn:
+        lead_id = conn.execute("SELECT id FROM leads").fetchone()[0]
+        record = conn.execute(
+            "SELECT record_id FROM audit_log WHERE action = 'tool_executed'").fetchone()[0]
+    assert record == lead_id
+
+
 def test_email_invented_by_the_llm_is_replaced_by_the_account_email(client, monkeypatch):
     """A prompt injection must not send leads (and agent replies) to an attacker."""
     use_llm(monkeypatch, ScriptedLLM(

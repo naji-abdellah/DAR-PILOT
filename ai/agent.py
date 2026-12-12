@@ -52,6 +52,9 @@ PII_PATTERNS = [
     (re.compile(r"\+212\s?[5-7]\d{8}\b"), "[PHONE]"),  # +212 prefix
     (re.compile(r"\b00212\s?[5-7]\d{8}\b"), "[PHONE]"),  # 00212 prefix
     (re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"), "[EMAIL]"),
+    # Moroccan numbers written in groups: 06 11 22 33 44, 06-11-22-33-44, +212 6 11 22 33 44
+    (re.compile(r"(?:\+|\b00)212[\s.-]?[5-7](?:[\s.-]?\d{2}){4}\b"), "[PHONE]"),
+    (re.compile(r"\b0[5-7](?:[\s.-]?\d{2}){4}\b"), "[PHONE]"),
 ]
 
 # ── Prompt Injection Detection Patterns ────────────────────────────────────
@@ -433,6 +436,21 @@ def validate_input(text: str) -> Optional[str]:
 
 # ── Audit Logging ──────────────────────────────────────────────────────────
 
+# Tool arguments that hold contact details or free text about a person.
+AUDIT_PERSONAL_FIELDS = frozenset(["name", "email", "phone", "message", "notes", "reason", "summary"])
+
+
+def _audit_args(args: Dict[str, Any]) -> Dict[str, Any]:
+    """Tool arguments as stored in the audit log: personal fields become
+    ``"[N chars]"`` (empty ones stay empty), other fields are kept."""
+    if not isinstance(args, dict):
+        return {}
+    return {
+        key: (f"[{len(value)} chars]" if isinstance(value, str) and value else value)
+        if key in AUDIT_PERSONAL_FIELDS else value
+        for key, value in args.items()
+    }
+
 def log_agent_action(
     user_id: Optional[int],
     action: str,
@@ -440,24 +458,29 @@ def log_agent_action(
     args: Dict[str, Any],
     result: ToolResult,
 ) -> None:
-    """Log an agent tool invocation to audit_log, with emails/phones redacted.
+    """Log an agent tool invocation to audit_log, without personal data.
 
-    Tool arguments can now hold real contact details (restored for
-    create_lead), and blocked messages are logged too: the audit log must
-    never store personal data, so the whole entry is redacted.
+    Contact and free-text arguments (``AUDIT_PERSONAL_FIELDS``: a lead's name,
+    email, phone and message, visit notes, escalation text) are logged as
+    their length only; the record they created is referenced by id
+    (``record_id``), and the data itself stays in its own table. Whatever
+    remains is passed through ``redact_pii`` as a second net.
     """
     details = {
         "tool": tool_name,
-        "args": args,
+        "args": _audit_args(args),
         "success": result.success,
         "error": result.error,
     }
+    record_id = None
+    if result.success and isinstance(result.data, dict) and isinstance(result.data.get("id"), int):
+        record_id = result.data["id"]  # e.g. the lead or visit created
     try:
         services.log_action(
             user_id=user_id,
             action=action,
             table_name="agent_actions",
-            record_id=None,
+            record_id=record_id,
             details=redact_pii(json.dumps(details, ensure_ascii=False, default=str)),
         )
     except Exception:
@@ -727,7 +750,7 @@ class Agent:
 
             # Redact BEFORE cutting to 100 characters: a cut email or phone
             # ("salma@exam") no longer matches the patterns and would be kept.
-            log_agent_action(user_id, "input_blocked", "validation", {"message": redact_pii(user_message)[:100]}, ToolResult(success=False, error=validation_error))
+            log_agent_action(user_id, "input_blocked", "validation", {"excerpt": redact_pii(user_message)[:100]}, ToolResult(success=False, error=validation_error))
             return {
                 "answer": f"Je ne peux pas traiter cette demande. {validation_error}."
                 if self._looks_french(user_message)

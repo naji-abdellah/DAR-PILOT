@@ -245,6 +245,22 @@ def test_pii_redaction_phone():
     assert "0612345678" not in redacted
 
 
+@pytest.mark.parametrize("phone", [
+    "06 12 34 56 78", "06-12-34-56-78", "06.12.34.56.78", "07 12 34 56 78",
+    "+212 6 12 34 56 78", "+212 612345678", "00212 6 12 34 56 78", "+212-6-12-34-56-78",
+])
+def test_pii_redaction_phone_written_in_groups(phone):
+    assert redact_pii(f"Appelez-moi au {phone} svp") == "Appelez-moi au [PHONE] svp"
+
+
+@pytest.mark.parametrize("text", [
+    "Prix 6 500 000 MAD", "Visite le 2026-01-15T10:00:00", "Surface 120 m2, 3 chambres",
+    "Lot 05 12 34",  # too short to be a phone
+])
+def test_pii_redaction_leaves_prices_and_dates(text):
+    assert redact_pii(text) == text
+
+
 def test_pii_redaction_email():
     text = "Email me at youssef@example.com"
     redacted = redact_pii(text)
@@ -356,7 +372,7 @@ def test_blocked_message_logged_without_partial_pii():
         row = conn.execute(
             "SELECT details FROM audit_log WHERE action = 'input_blocked' ORDER BY id DESC LIMIT 1"
         ).fetchone()
-    logged = json.loads(row[0])["args"]["message"]
+    logged = json.loads(row[0])["args"]["excerpt"]
     assert len(logged) <= 100
     for piece in ("salma", "private@", "example", "061122"):
         assert piece not in row[0]
