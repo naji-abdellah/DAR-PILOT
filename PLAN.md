@@ -103,8 +103,8 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 ## M8: Fix repo, CI, and environment issues
 **Demo:** `pip install -r requirements.txt` works; CI runs from repo root; `.env.example` works out of the box.
 - [x] **M8.1** Fix `requirements.txt`: add `PyJWT`, `scikit-learn`, `email-validator`; remove unused `python-jose`, `passlib`.
-- [ ] **M8.2** Fix CI paths: run from repo root, not `./backend`.
-- [ ] **M8.3** Fix `.env.example`: point to project DB path, set `DARPILOT_CORS_ORIGINS` to `http://localhost:3000`.
+- [x] **M8.2** Fix CI paths: run from repo root, not `./backend`.
+- [x] **M8.3** Fix `.env.example`: point to project DB path, set `DARPILOT_CORS_ORIGINS` to `http://localhost:3000`.
 - [ ] **M8.4** Fix Bandit/Semgrep CI: remove `|| true` / `continue-on-error` so findings fail the build.
 - [ ] **M8.5** Add frontend login form and assistant chat UI (main feature).
 
