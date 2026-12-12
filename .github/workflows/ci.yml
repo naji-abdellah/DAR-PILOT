@@ -27,12 +27,15 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-          pip install pytest pytest-cov bandit semgrep pip-audit
+          # One resolver run, so tools cannot silently upgrade app deps.
+          # Semgrep is NOT installed here: it pulls in a newer Starlette that
+          # breaks FastAPI. It runs isolated via pipx in its own step.
+          pip install -r backend/requirements.txt bandit pip-audit
+          pip check
 
       - name: Run pytest with coverage
         run: |
-          pytest tests/ -v --cov=backend --cov=ai --cov-report=xml --cov-report=term-missing
+          pytest -v --cov=backend --cov=ai --cov-report=xml --cov-report=term-missing
         env:
           DARPILOT_DB_PATH: /tmp/test.db
           DARPILOT_SECRET_KEY: test-secret-do-not-use-in-production
@@ -46,6 +49,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: Run Bandit (SAST)
+        if: success() || failure()
         run: bandit -r backend/ ai/ -f json -o bandit-report.json || true
         continue-on-error: true
 
@@ -57,7 +61,8 @@ jobs:
           path: bandit-report.json
 
       - name: Run Semgrep (SAST)
-        run: semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
+        if: success() || failure()
+        run: pipx run semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
         continue-on-error: true
 
       - name: Upload Semgrep report
@@ -68,6 +73,7 @@ jobs:
           path: semgrep-report.json
 
       - name: Run pip-audit (Dependency scanning)
+        if: success() || failure()
         run: pip-audit -r backend/requirements.txt --format=json --output=pip-audit-report.json || true
         continue-on-error: true
 
@@ -88,10 +94,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # gitleaks-action v2 has no `args` input. It needs GITHUB_TOKEN to call
+      # the GitHub API; without it the API rate-limits and the action wrongly
+      # demands a license (only organization accounts need one).
       - name: Run gitleaks
         uses: gitleaks/gitleaks-action@v2
-        with:
-          args: "detect --source=. --verbose --redact"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # ── Frontend Security & Tests ────────────────────────────────────────
   frontend-security:
@@ -109,6 +118,9 @@ jobs:
         with:
           node-version: "20"
           cache: npm
+          # `defaults.run.working-directory` does not apply to `uses:` steps,
+          # so point the cache at the lock file explicitly.
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -118,6 +130,7 @@ jobs:
         continue-on-error: true
 
       - name: Upload npm audit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: npm-audit-report
@@ -141,28 +154,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Bandit report
+      # Download whichever reports exist; a missing one (e.g. a job failed
+      # before uploading) must not fail the summary.
+      - name: Download scan reports
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
-          name: bandit-report
-          path: artifacts/
-
-      - name: Download Semgrep report
-        uses: actions/download-artifact@v4
-        with:
-          name: semgrep-report
-          path: artifacts/
-
-      - name: Download pip-audit report
-        uses: actions/download-artifact@v4
-        with:
-          name: pip-audit-report
-          path: artifacts/
-
-      - name: Download npm audit report
-        uses: actions/download-artifact@v4
-        with:
-          name: npm-audit-report
+          pattern: "*-report"
+          merge-multiple: true
           path: artifacts/
 
       - name: Generate summary
