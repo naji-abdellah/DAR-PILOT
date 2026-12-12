@@ -288,7 +288,7 @@ darpilot/
 | **M7** Critical fixes | Partial | Admin self-registration, IDOR, visit ownership, rate limits, Gemini key in header; M7.8 open |
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
-| **M10** Docs match code | Partial | Security report, threat model, risk register, eval, audit log, README; M10.2 open |
+| **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
 | **M11** Agent gaps | Partial | History limit done; approval flow, alerts, sanitized tool results open |
 
 ---

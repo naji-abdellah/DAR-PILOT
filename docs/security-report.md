@@ -255,7 +255,7 @@ longer matched the patterns and was stored in pieces. The test is
 ## Compliance
 
 The mapping to Morocco's Law 09-08 and to ISO 27001 is in
-[compliance.md](compliance.md) (being checked in M10.2). This report does
+[compliance.md](compliance.md), with article numbers checked against the text of the law. This report does
 not repeat it.
 
 ---
