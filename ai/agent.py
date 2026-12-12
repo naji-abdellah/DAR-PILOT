@@ -725,7 +725,9 @@ class Agent:
             # Alert n8n (redacted: alerts must not carry personal data)
             alert_blocked_prompt(user_id, attack_type, redact_pii(user_message))
 
-            log_agent_action(user_id, "input_blocked", "validation", {"message": user_message[:100]}, ToolResult(success=False, error=validation_error))
+            # Redact BEFORE cutting to 100 characters: a cut email or phone
+            # ("salma@exam") no longer matches the patterns and would be kept.
+            log_agent_action(user_id, "input_blocked", "validation", {"message": redact_pii(user_message)[:100]}, ToolResult(success=False, error=validation_error))
             return {
                 "answer": f"Je ne peux pas traiter cette demande. {validation_error}."
                 if self._looks_french(user_message)
