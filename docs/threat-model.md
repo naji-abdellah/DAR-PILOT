@@ -69,6 +69,9 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
 | 12 | **Prompt Injection via Conversation History** | **Tampering** | **MITIGATED** | • Iteration cap prevents infinite loops (M4)<br>• History length limit (M4)<br>• Each turn validated independently (M5) |
 | 13 | **LLM Provider Outage / Key Rotation** | **Availability** | **PARTIAL** | • ResilientLLMClient: Gemini → OpenRouter → Fake fallback chain (M4)<br>• 429/503 exponential backoff with jitter (M4)<br>• n8n error workflow alerts on AI service failure (M5) |
 | 14 | **Data Poisoning via Synthetic Listings** | **Integrity** | **MITIGATED** | • Synthetic data only — no real user data in training/embeddings (M1-M5)<br>• Duplicate/near-duplicate detection in scam scanner (M5)<br>• Embeddings recomputed on index rebuild (M3) |
+| 15 | **Agent Chat Abused for Privileged Actions or Quota Burning** | **Elevation of Privilege / DoS** | **MITIGATED** | • `POST /agent/chat` requires login; anonymous chat is out of scope by design (M8.5)<br>• Tools chosen per role on the server: viewers get `search_listings`, `create_lead`, `escalate_to_human` only; the LLM is never told about other tools, and a requested tool outside the role is refused and logged as `tool_forbidden_for_role` (M8.5)<br>• `book_visit` (staff only) still requires human approval (M4)<br>• Per-user rate limit (default 10/min, `DARPILOT_CHAT_RATE_LIMIT`) (M8.5)<br>• Response returns tool name/success/error only, never raw tool data (M8.5) |
+
+**Decision (M8.5): chat is logged-in only.** Every tool call and blocked prompt is then tied to a real user id, per-user limits protect the free LLM quota better than per-IP limits, and one role check per tool is simple to test. Trade-off: buyers must register (as viewers) before chatting. A guest role with search only can be added later.
 
 ---
 
