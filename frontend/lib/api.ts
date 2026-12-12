@@ -32,6 +32,30 @@ export interface Visit {
   created_at: string;
 }
 
+export type ApprovalStatus = "pending" | "approved" | "rejected";
+
+/** A visit the assistant asked to book, waiting for an admin (M11.1). */
+export interface VisitApproval {
+  id: number;
+  requested_by: number;
+  lead_id: number;
+  listing_id: number;
+  scheduled_at: string;
+  /** Written by the model: show as plain text only. */
+  notes: string | null;
+  status: ApprovalStatus;
+  visit_id: number | null;
+  decided_by: number | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface ApprovalDecision {
+  approval_id: number;
+  status: ApprovalStatus;
+  visit_id?: number;
+}
+
 export interface User {
   id: number;
   username: string;
@@ -143,6 +167,15 @@ export const api = {
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   }),
+  listApprovals: (status: ApprovalStatus, token: string) =>
+    request<VisitApproval[]>(`/admin/approvals?status=${status}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  decideApproval: (id: number, decision: "approve" | "reject", token: string) =>
+    request<ApprovalDecision>(`/admin/approvals/${id}/${decision}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }),
   login: (username: string, password: string) =>
     request<TokenResponse>("/auth/login", {
       method: "POST",

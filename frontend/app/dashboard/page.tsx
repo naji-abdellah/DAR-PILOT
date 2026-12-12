@@ -2,118 +2,227 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, clearToken, getToken, type Listing } from "@/lib/api";
+import { AlertCircle, Bot, ClipboardCheck, Loader2, LogIn } from "lucide-react";
+import { ListingStatusBadge } from "@/components/ListingStatusBadge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { api, type Listing } from "@/lib/api";
+import { formatMad } from "@/lib/format";
+import { readSession } from "@/lib/session";
+import { useToken } from "@/lib/useToken";
 
-function decodeToken(token: string): { sub?: string; role?: string } | null {
-  try {
-    const payload = token.split(".")[1];
-    if (!payload) return null;
-    const decoded = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-    return JSON.parse(decoded);
-  } catch {
-    return null;
-  }
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-md px-4 py-12 sm:px-6">{children}</div>;
 }
 
 export default function DashboardPage() {
-  const [token] = useState<string | null>(() => getToken());
-  const claims = token ? decodeToken(token) : null;
-  const userId = claims?.sub ? Number(claims.sub) : null;
-  const userRole = claims?.role || null;
-  const [listings, setListings] = useState<Listing[]>([]);
-  const [loading, setLoading] = useState<boolean>(!!token);
+  // undefined during server rendering, then the token or null.
+  const token = useToken();
+  const session = readSession(token);
+  const isStaff = session?.role === "admin" || session?.role === "agent";
+
+  const [listings, setListings] = useState<Listing[] | null>(null);
+  const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !session || !isStaff) return;
+    let cancelled = false;
     api.getListings()
       .then((data) => {
-        setListings(userRole === "admin" ? data : data.filter((l) => l.agent_id === userId));
+        if (cancelled) return;
+        // Display filter only: agents see their own listings first. What an
+        // agent may change is enforced by the server, not by this list.
+        setListings(session.role === "admin" ? data : data.filter((l) => l.agent_id === session.userId));
       })
-      .catch(() => setError("Failed to load listings"))
-      .finally(() => setLoading(false));
-  }, [token, userId, userRole]);
+      .catch(() => !cancelled && setError("Failed to load listings"));
+    if (session.role === "admin") {
+      api.listApprovals("pending", token)
+        .then((rows) => !cancelled && setPending(rows.length))
+        .catch(() => !cancelled && setPending(null));
+    }
+    return () => {
+      cancelled = true;
+    };
+    // session is derived from token; depending on token is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, isStaff]);
 
-  function handleLogout() {
-    clearToken();
-    window.location.reload();
-  }
-
-  if (loading) return <div className="py-12 text-center">Loading...</div>;
-
-  if (!token) {
+  if (token === undefined) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12">
-        <h1 className="text-2xl font-bold mb-6">Agent dashboard</h1>
-        <p className="text-muted-foreground mb-6">
-          Log in to manage your listings and leads.
-        </p>
-        <div className="text-sm text-muted-foreground mb-6">
-          Agent and admin accounts are created by an administrator with
-          scripts/create_user.py (self-registration only creates viewers).
-        </div>
-        <Link
-          href="/login"
-          className="inline-block bg-blue-600 text-white px-4 py-2 rounded font-medium hover:bg-blue-700"
-        >
-          Log in
-        </Link>
+      <div className="flex justify-center py-16 text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" aria-label="Loading" />
       </div>
     );
   }
 
-  const myListings = userRole === "admin" ? listings : listings.filter((l) => l.agent_id === userId);
+  if (!token || !session) {
+    return (
+      <Centered>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl">Staff dashboard</CardTitle>
+            <CardDescription>
+              Log in with an agent or admin account to see your listings. Staff accounts are
+              created by an administrator with <code>scripts/create_user.py</code>;
+              self-registration only creates viewer accounts.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Link href="/login" className={buttonVariants()}>
+              <LogIn data-icon="inline-start" />
+              Log in
+            </Link>
+          </CardFooter>
+        </Card>
+      </Centered>
+    );
+  }
+
+  if (!isStaff) {
+    return (
+      <Centered>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl">No dashboard for viewer accounts</CardTitle>
+            <CardDescription>
+              Viewer accounts search listings and contact an agent through the assistant.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Link href="/chat" className={buttonVariants()}>
+              <Bot data-icon="inline-start" />
+              Open the assistant
+            </Link>
+          </CardFooter>
+        </Card>
+      </Centered>
+    );
+  }
+
+  const isAdmin = session.role === "admin";
+  const available = listings?.filter((l) => l.status === "available").length ?? 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold">Agent dashboard</h1>
-          <p className="text-muted-foreground">
-            Logged in as {userId} ({userRole})
-          </p>
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+          <Badge variant="secondary" className="capitalize">{session.role}</Badge>
         </div>
-        <button
-          onClick={handleLogout}
-          className="text-sm font-medium text-red-600 hover:underline"
-        >
-          Logout
-        </button>
+        <p className="text-sm text-muted-foreground">Signed in as user #{session.userId}.</p>
       </div>
 
       {error && (
-        <div className="mb-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-100">{error}</div>
+        <Alert variant="destructive">
+          <AlertCircle />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
-      <div className="mb-6">
-        <h2 className="text-lg font-semibold mb-3">Listings ({myListings.length})</h2>
-        {myListings.length === 0 ? (
-          <p className="text-muted-foreground">No listings assigned to you.</p>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardDescription>{isAdmin ? "All listings" : "Your listings"}</CardDescription>
+            <CardTitle className="text-3xl">{listings?.length ?? "—"}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Available</CardDescription>
+            <CardTitle className="text-3xl">{listings ? available : "—"}</CardTitle>
+          </CardHeader>
+        </Card>
+        {isAdmin ? (
+          <Card>
+            <CardHeader>
+              <CardDescription>Visit requests waiting</CardDescription>
+              <CardTitle className="text-3xl">{pending ?? "—"}</CardTitle>
+            </CardHeader>
+            <CardFooter>
+              <Link href="/dashboard/approvals" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <ClipboardCheck data-icon="inline-start" />
+                Review requests
+              </Link>
+            </CardFooter>
+          </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-3">
-            {myListings.map((l) => (
-              <div key={l.id} className="border rounded-xl p-4">
-                <span className="text-xs font-medium uppercase tracking-wider text-blue-600">{l.property_type}</span>
-                <h3 className="font-bold text-lg mb-1">{l.title}</h3>
-                <p className="text-sm text-muted-foreground">{l.city}, {l.neighborhood}</p>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-xl font-bold">{l.price_mad.toLocaleString()}</span>
-                  <span className="text-sm text-muted-foreground"> MAD</span>
-                </div>
-              </div>
-            ))}
-          </div>
+          <Card>
+            <CardHeader>
+              <CardDescription>Visits</CardDescription>
+              <CardTitle className="text-base font-normal text-muted-foreground">
+                Visits the assistant requests for your listings are approved by an admin.
+              </CardTitle>
+            </CardHeader>
+          </Card>
         )}
       </div>
 
-      <div className="mt-8 flex gap-4">
-        <Link href="/listings" className="px-4 py-2 border rounded hover:bg-blue-700 hover:text-white transition-colors">
-          Browse all listings
-        </Link>
-        <Link href="/leads/new" className="px-4 py-2 border rounded hover:bg-blue-700 hover:text-white transition-colors">
-          Create lead
-        </Link>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>{isAdmin ? "All listings" : "Your listings"}</CardTitle>
+          <CardDescription>
+            {isAdmin ? "Every listing in the agency." : "Listings assigned to your account."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {listings === null && !error ? (
+            <div className="flex justify-center py-8 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" aria-label="Loading" />
+            </div>
+          ) : listings && listings.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-14">#</TableHead>
+                  <TableHead>Title</TableHead>
+                  <TableHead className="hidden md:table-cell">Location</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {listings.map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell className="text-muted-foreground">{l.id}</TableCell>
+                    <TableCell>
+                      <Link href={`/listings/${l.id}`} className="font-medium hover:underline">
+                        {l.title}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      {l.neighborhood ? `${l.neighborhood}, ${l.city}` : l.city}
+                    </TableCell>
+                    <TableCell><ListingStatusBadge status={l.status} /></TableCell>
+                    <TableCell className="text-right font-medium">{formatMad(l.price_mad)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {isAdmin ? "No listings yet." : "No listings are assigned to you yet."}
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

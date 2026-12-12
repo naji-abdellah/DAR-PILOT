@@ -170,7 +170,7 @@ npx n8n start                    # http://localhost:5678
 
 | Role | How it is created | Capabilities |
 |------|-------------------|--------------|
-| **Admin** | `scripts/create_user.py --role admin` | All listings, all leads; approves or rejects the visits the assistant requests (`/admin/approvals`) |
+| **Admin** | `scripts/create_user.py --role admin` | All listings, all leads; approves or rejects the visits the assistant requests (screen: `/dashboard/approvals`; API: `/admin/approvals`) |
 | **Agent** | `scripts/create_user.py --role agent` | Own listings, leads for own listings, visits; through the assistant, visit requests that an admin must approve |
 | **Viewer** | `POST /auth/register` | Read listings; chat with the assistant, which can search listings, record a lead and escalate (no visits, cannot read leads) |
 
