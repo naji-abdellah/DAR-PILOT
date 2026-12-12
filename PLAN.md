@@ -134,6 +134,15 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 - [x] **M11.4** Enforce `MAX_HISTORY_LENGTH` in agent conversation history.
 - [x] **M11.5** Sanitize tool results and listing text before including in prompt (prevent role marker forgery).
 
+## M12: Next goals
+**Demo:** the README shows the real app, and the project's target is written down.
+- [ ] **M12.1** Real screenshots in the README: capture them into `docs/screenshots/` from synthetic data, and commit the capture script so they can be redone.
+- [ ] **M12.2** Record the database decision (see Open decisions): stay on SQLite or move to PostgreSQL/Supabase for row-level security.
+- [ ] **M12.3** Decide which offer or goal the project targets (see Open decisions), then pick what to polish.
+- [ ] **M12.4** Optional: use shadcn/ui blocks for a more finished look (dashboard with a sidebar, login page with an image, a brand colour instead of neutral grey).
+- [ ] **M12.5** Optional: replace the drawn listing illustrations with free-licence photos the owner downloads into `frontend/public/listings/`.
+- [ ] **M12.6** Owner, local only: keep or delete the untracked scratch files in the working folder (`fix_agent.py`, `verify_fix.py`, `.pytest_local.txt`, `review_snapshot.md`, `scripts/review_snapshot.py`, `.github/workflows/review-snapshot.yml`).
+
 ---
 
 ## Rules for AI sessions
