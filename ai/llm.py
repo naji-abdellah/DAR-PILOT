@@ -15,9 +15,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 import random
-from typing import List, Optional
+from typing import Callable, Dict, List, Optional
 
 import requests
 
@@ -346,13 +347,70 @@ class OpenRouterLLMClient(BaseLiveLLMClient):
 
 # ── Resilient client with provider fallback ────────────────────────────────
 
+# ── Alert on provider failure (M11.2) ──────────────────────────────────────
+#
+# When a live provider fails, the n8n "AI service error" workflow is called
+# (it sends an e-mail). At most one alert per provider per cooldown, so an
+# outage does not send one e-mail per chat message. The alert is sent in the
+# background: a slow or stopped n8n must not slow down the answer.
+
+AI_ALERT_COOLDOWN_SECONDS = float(os.environ.get("DARPILOT_AI_ALERT_COOLDOWN_SECONDS", "600"))
+_last_alert: Dict[str, float] = {}
+_alert_lock = threading.Lock()
+
+
+def provider_error_text(provider: LLMClient, exc: Exception) -> str:
+    """Short error text with any API key removed, for logs and alerts."""
+    text = f"{type(exc).__name__}: {exc}"
+    keys = [getattr(provider, "api_key", None),
+            os.environ.get("GEMINI_API_KEY"), os.environ.get("OPENROUTER_API_KEY")]
+    for key in keys:
+        if isinstance(key, str) and len(key) >= 8:
+            text = text.replace(key, "[redacted]")
+    return text[:300]
+
+
+def _send_alert(endpoint: str, error: str) -> None:
+    try:
+        from backend import services  # imported here: ai.llm must not need the backend to load
+
+        services.alert_ai_service_error(endpoint, error)
+    except Exception:  # noqa: BLE001 - alerting must never break an answer
+        logger.warning("AI error alert for %s could not be sent", endpoint)
+
+
+def _dispatch(target: Callable[..., None], *args) -> None:
+    """Run ``target`` in a background thread (tests replace this)."""
+    threading.Thread(target=target, args=args, daemon=True).start()
+
+
+def alert_provider_error(provider: LLMClient, exc: Exception) -> bool:
+    """Send an n8n AI-error alert for this provider, unless one was sent
+    within ``AI_ALERT_COOLDOWN_SECONDS``. Returns whether an alert was sent."""
+    name = getattr(provider, "name", type(provider).__name__)
+    now = time.monotonic()
+    with _alert_lock:
+        last = _last_alert.get(name)
+        if last is not None and now - last < AI_ALERT_COOLDOWN_SECONDS:
+            return False
+        _last_alert[name] = now
+    _dispatch(_send_alert, f"llm/{name}", provider_error_text(provider, exc))
+    return True
+
+
 class ResilientLLMClient(LLMClient):
     """Wraps multiple providers with retry/backoff and fallback chain."""
 
     name = "resilient"
 
-    def __init__(self, providers: Optional[List[LLMClient]] = None):
+    def __init__(
+        self,
+        providers: Optional[List[LLMClient]] = None,
+        on_provider_error: Optional[Callable[[LLMClient, Exception], object]] = None,
+    ):
         self.providers = providers or self._default_providers()
+        #: Called when a live provider fails; sends the n8n alert by default.
+        self.on_provider_error = on_provider_error or alert_provider_error
         #: Name of the provider that produced the last answer, e.g. "gemini"
         #: or "offline-demo". Lets the API and UI say who actually answered.
         self.last_provider: Optional[str] = None
@@ -371,8 +429,9 @@ class ResilientLLMClient(LLMClient):
         """Try each provider in order; the first answer wins.
 
         Each provider already retried 429/503 with backoff. Any failure moves
-        on to the next provider, and is logged: a silent fallback would hide
-        a broken key or a retired model behind the offline fake client.
+        on to the next provider, and is logged and alerted (n8n, M11.2): a
+        silent fallback would hide a broken key or a retired model behind the
+        offline fake client.
         """
         for provider in self.providers[:-1]:
             name = getattr(provider, "name", type(provider).__name__)
@@ -381,12 +440,15 @@ class ResilientLLMClient(LLMClient):
                 answer = provider.generate(prompt)
             except Exception as exc:  # noqa: BLE001 - any provider error falls through
                 logger.warning(
-                    "LLM provider %s failed after %.1f s (%s: %s); trying the next one",
+                    "LLM provider %s failed after %.1f s (%s); trying the next one",
                     name,
                     time.monotonic() - started,
-                    type(exc).__name__,
-                    str(exc)[:200],
+                    provider_error_text(provider, exc),
                 )
+                try:
+                    self.on_provider_error(provider, exc)
+                except Exception:  # noqa: BLE001 - alerting must never break an answer
+                    logger.warning("AI error alert for %s failed", name)
                 continue
             elapsed = time.monotonic() - started
             if elapsed >= SLOW_ANSWER_SECONDS:

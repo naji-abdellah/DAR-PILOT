@@ -232,12 +232,15 @@ longer matched the patterns and was stored in pieces. The test is
 |---|---|---|
 | Security alerting | blocked prompt | more than 5 |
 | Security alerting | failed login | more than 10 |
-| AI service error | `/security/ai-error` (admin, manual) | any |
+| AI service error | a live LLM provider fails (`ResilientLLMClient`, `ai/llm.py`); also `/security/ai-error` (admin, manual test) | one alert per provider per 10 minutes (`DARPILOT_AI_ALERT_COOLDOWN_SECONDS`) |
 
 **Limits of the monitoring:**
 - The n8n counters are never reset, so "more than 5" means since the
   workflow started, not within a time window (M11.3).
-- LLM failures do not raise the AI-error alert automatically (M11.2).
+- The AI-error cooldown is kept in memory: it restarts with the server,
+  and each server process has its own.
+- The alert says which provider failed and the error type and message
+  (API keys removed, cut to 300 characters); it never contains the prompt.
 
 ---
 

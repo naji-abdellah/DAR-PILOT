@@ -19,6 +19,8 @@ from ai.llm import (
     ResilientLLMClient,
 )
 
+_REAL_DISPATCH = llm._dispatch  # kept before the autouse fixture replaces it
+
 
 class Broken(LLMClient):
     name = "broken"
@@ -32,6 +34,16 @@ class Working(LLMClient):
 
     def generate(self, prompt: str) -> str:
         return "real answer"
+
+
+@pytest.fixture(autouse=True)
+def no_real_alerts(monkeypatch):
+    """No test sends a real n8n alert; alerts run in the test thread."""
+    sent = []
+    monkeypatch.setattr(llm, "_last_alert", {})
+    monkeypatch.setattr(llm, "_dispatch", lambda target, *args: target(*args))
+    monkeypatch.setattr(llm, "_send_alert", lambda endpoint, error: sent.append((endpoint, error)))
+    return sent
 
 
 # ── Model names come from the environment ────────────────────────────────
@@ -252,3 +264,70 @@ def test_check_llm_builds_an_agent_sized_prompt():
     prompt = agent_sized_prompt()
     assert SAMPLE_QUESTION in prompt
     assert "search_listings" in prompt
+
+
+# ── Provider failures raise an n8n alert (M11.2) ─────────────────────────
+
+
+def test_provider_failure_sends_an_ai_error_alert(no_real_alerts):
+    client = ResilientLLMClient(providers=[Broken(), Working(), FakeLLMClient()])
+    assert client.generate("hi") == "real answer"
+    assert no_real_alerts == [("llm/broken", "RuntimeError: 404 model not found")]
+
+
+def test_working_provider_sends_no_alert(no_real_alerts):
+    ResilientLLMClient(providers=[Working(), FakeLLMClient()]).generate("hi")
+    assert no_real_alerts == []
+
+
+def test_one_alert_per_provider_per_cooldown(no_real_alerts, monkeypatch):
+    client = ResilientLLMClient(providers=[Broken(), FakeLLMClient()])
+    for _ in range(5):
+        client.generate("hi")
+    assert len(no_real_alerts) == 1  # an outage does not send one e-mail per message
+
+    monkeypatch.setattr(llm, "AI_ALERT_COOLDOWN_SECONDS", 0.0)
+    client.generate("hi")
+    assert len(no_real_alerts) == 2
+
+
+def test_alert_never_contains_the_api_key(no_real_alerts):
+    secret = "sk-test-secret-key-do-not-send"
+
+    class LeakyError(LLMClient):
+        name = "leaky"
+        api_key = secret
+
+        def generate(self, prompt):
+            raise RuntimeError(f"bad request for key {secret}")
+
+    ResilientLLMClient(providers=[LeakyError(), FakeLLMClient()]).generate("hi")
+    [(endpoint, error)] = no_real_alerts
+    assert secret not in error and "[redacted]" in error
+
+
+def test_a_failing_alert_does_not_break_the_answer():
+    def broken_alert(provider, exc):
+        raise ConnectionError("n8n is down")
+
+    client = ResilientLLMClient(providers=[Broken(), Working(), FakeLLMClient()],
+                                on_provider_error=broken_alert)
+    assert client.generate("hi") == "real answer"
+
+
+def test_alert_is_sent_in_the_background(monkeypatch):
+    """The real dispatcher starts a thread: a slow n8n does not delay answers."""
+    started = []
+
+    class FakeThread:
+        def __init__(self, target, args, daemon):
+            started.append((target, args, daemon))
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(llm, "_dispatch", _REAL_DISPATCH)
+    monkeypatch.setattr(llm.threading, "Thread", FakeThread)
+    assert llm.alert_provider_error(Broken(), RuntimeError("x")) is True
+    [(target, args, daemon)] = started
+    assert target is llm._send_alert and args[0] == "llm/broken" and daemon is True
