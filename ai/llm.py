@@ -33,6 +33,9 @@ DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 # models "think" before answering, so 30 s was too short in practice.
 DEFAULT_LLM_TIMEOUT = 60
 
+# Answers slower than this are logged, so slowness is visible in the server log.
+SLOW_ANSWER_SECONDS = 10.0
+
 # How long current Gemini models reason before answering ("low", "medium",
 # "high"; "minimal" is not supported on every model). "low" keeps the agent
 # fast; an empty value sends no thinking setting at all.
@@ -197,6 +200,9 @@ class GeminiLLMClient(BaseLiveLLMClient):
                 "GEMINI_THINKING_LEVEL", DEFAULT_GEMINI_THINKING_LEVEL
             )
         self.thinking_level = thinking_level.strip().lower()
+        #: Details of the last answer, for diagnostics (scripts/check_llm.py):
+        #: the real model behind the alias and token counts. Never secrets.
+        self.last_info: dict = {}
         self.url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}"
             f":generateContent"
@@ -264,7 +270,15 @@ class GeminiLLMClient(BaseLiveLLMClient):
             if resp.status_code in self.RETRY_STATUS_CODES:
                 raise RuntimeError(f"Gemini rate limited ({resp.status_code})")
             resp.raise_for_status()
-            return self._extract_text(resp.json())
+            data = resp.json()
+            usage = data.get("usageMetadata") or {}
+            self.last_info = {
+                "model_version": data.get("modelVersion"),
+                "prompt_tokens": usage.get("promptTokenCount"),
+                "thinking_tokens": usage.get("thoughtsTokenCount"),
+                "answer_tokens": usage.get("candidatesTokenCount"),
+            }
+            return self._extract_text(data)
 
         return self._retry_with_backoff(_call)
 
@@ -345,17 +359,23 @@ class ResilientLLMClient(LLMClient):
         a broken key or a retired model behind the offline fake client.
         """
         for provider in self.providers[:-1]:
+            name = getattr(provider, "name", type(provider).__name__)
+            started = time.monotonic()
             try:
                 answer = provider.generate(prompt)
             except Exception as exc:  # noqa: BLE001 - any provider error falls through
                 logger.warning(
-                    "LLM provider %s failed (%s: %s); trying the next one",
-                    getattr(provider, "name", type(provider).__name__),
+                    "LLM provider %s failed after %.1f s (%s: %s); trying the next one",
+                    name,
+                    time.monotonic() - started,
                     type(exc).__name__,
                     str(exc)[:200],
                 )
                 continue
-            self.last_provider = getattr(provider, "name", type(provider).__name__)
+            elapsed = time.monotonic() - started
+            if elapsed >= SLOW_ANSWER_SECONDS:
+                logger.warning("LLM provider %s answered slowly (%.1f s)", name, elapsed)
+            self.last_provider = name
             return answer
         # Last in the chain: the offline fake client, which does not fail.
         last = self.providers[-1]
