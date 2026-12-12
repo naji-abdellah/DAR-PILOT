@@ -71,7 +71,7 @@ This register documents all identified risks, their assessment, mitigations, and
 | Red-team attacks stopped, hijacked model | All | 9/17 dev, 5/10 held-out | `tests/test_redteam.py`, `scripts/run_redteam.py` |
 | SQL injection block rate | 100% | 100% | Automated tests |
 | Authorization test pass rate | 100% | 100% | Automated tests |
-| Mean time to detect (blocked prompts) | < 5 min | Webhook is immediate, but the alert fires only after more than 5 since the workflow started (no time window yet, M11.3) | n8n webhook + email |
+| Mean time to detect (blocked prompts) | < 5 min | Immediate: the alert fires on the 6th blocked prompt within 10 minutes (sliding window, M11.3) | n8n webhook + email |
 | Mean time to detect (AI service error) | < 2 min | Immediate for the first failure of a provider (background webhook, M11.2); later failures within 10 minutes send no new alert | n8n error workflow |
 | Scam detection recall | > 90% | Not measured (no labelled dataset; detector not called by the API) | — |
 | Secret leak detection | 100% | 100% | gitleaks pre-commit + CI |

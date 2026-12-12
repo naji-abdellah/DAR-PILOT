@@ -153,7 +153,7 @@ N/A: the project runs on a developer's computer.
 | 8.12 | Data leakage prevention | Partial | Masking as above; no check of the model's answer (system prompt can leak) |
 | 8.13 | Information backup | ❌ | No backups |
 | 8.15 | Logging | Partial | Agent tool calls and blocked messages; logins not logged |
-| 8.16 | Monitoring activities | Partial | n8n alerts; counters never reset (M11.3); AI-error alert manual (M11.2) |
+| 8.16 | Monitoring activities | Partial | n8n alerts: blocked prompts and failed logins counted over 10 minutes (M11.3), LLM provider failures alerted automatically (M11.2); local demo, no on-call process |
 | 8.24 | Use of cryptography | Partial | bcrypt, HS256 JWT; no TLS |
 | 8.25 | Secure development life cycle | ✅ | Milestones, pull requests, CI gates |
 | 8.26 | Application security requirements | Partial | Size limits, validation, threat model; requirements not written as such |

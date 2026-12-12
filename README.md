@@ -160,7 +160,8 @@ Then open http://localhost:3000/login: log in with an account from step 3, or cr
 ```bash
 # In a new terminal
 npx n8n start                    # http://localhost:5678
-# Import workflows from n8n/workflows/
+# Import workflows from n8n/workflows/, then activate them:
+# n8n keeps the 10-minute alert counts only for active workflows.
 ```
 
 ---
@@ -210,7 +211,7 @@ npm run build
 | **LLM Resilience** | Exponential backoff + Gemini→OpenRouter→Fake fallback |
 | **Secret Scanning** | Gitleaks pre-commit + CI |
 | **SAST** | Bandit, Semgrep, pip-audit, npm audit in CI |
-| **Monitoring** | n8n alerts for blocked prompts, failed logins and LLM provider failures (at most one per provider every 10 minutes) |
+| **Monitoring** | n8n alerts for blocked prompts (more than 5 in 10 minutes), failed logins (more than 10 in 10 minutes) and LLM provider failures (at most one per provider every 10 minutes) |
 
 ---
 
@@ -253,6 +254,7 @@ darpilot/
 │   ├── test_redteam_loader.py # held-out attack file loader (M9.2)
 │   ├── test_scam_detector.py # scam detector rules
 │   ├── test_n8n_integration.py # n8n alerts
+│   ├── test_n8n_workflows.py   # n8n workflow files: 10-minute window, run with Node
 │   ├── test_rag.py           # RAG chunking and search
 │   ├── test_schema.py        # database schema
 │   └── test_setup_scripts.py # create_user.py, generate_listings.py
@@ -291,7 +293,7 @@ darpilot/
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
 | **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
-| **M11** Agent gaps | Partial | History limit, quoted tool results, visit approval flow and automatic AI-error alert done; n8n counter reset open |
+| **M11** Agent gaps | ✅ | History limit, quoted tool results, visit approval flow, automatic AI-error alert, 10-minute window for n8n alerts |
 
 ---
 
