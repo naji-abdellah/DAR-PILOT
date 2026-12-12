@@ -1,12 +1,13 @@
 """RAG evaluation script for DarPilot (M3).
 
-Runs a fixed set of 30 questions against the listing index for two chunk
+Runs a fixed set of 34 questions against the listing index for two chunk
 sizes and reports the hit rate:
 
 - Mapping question (expected_id set): hit if the expected listing id is in
   the top-5 search results.
 - Refusal question (expected_id None): hit if the answer is refused
-  (no relevant chunks above threshold).
+  (no chunk scores at or above DARPILOT_RAG_THRESHOLD, default 0.60, the
+  same setting POST /ask uses).
 
 Usage:
     PYTHONPATH=C:\DarPilot .venv\Scripts\python.exe scripts/eval_rag.py
@@ -24,6 +25,8 @@ from typing import Any, Dict, List, Optional
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ai import rag  # noqa: E402
+
+THRESHOLD = float(os.environ.get("DARPILOT_RAG_THRESHOLD", "0.60"))
 
 
 # ── Controlled listings (insertion order => stable ids 1..12) ──────────────
@@ -142,7 +145,7 @@ def _evaluate(chunk_size: int, db_path: str) -> Dict[str, Any]:
     for question, expected_id, lang in QUESTIONS:
         results = rag.search(question, top_k=5, chunk_size=chunk_size)
         top_ids = [r["listing_id"] for r in results]
-        refused = len(results) == 0 or all(r["score"] < 0.60 for r in results)
+        refused = len(results) == 0 or all(r["score"] < THRESHOLD for r in results)
 
         if expected_id is None:
             hit = refused

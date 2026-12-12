@@ -122,7 +122,7 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 - [ ] **M10.2** Update `docs/compliance.md`: verify Law 09-08 article numbers; use ISO 27001:2022 numbering consistently.
 - [x] **M10.3** Fix `docs/threat-model.md`: remove claims about HttpOnly cookies, HSTS, WAL mode, `/agent/chat`, `/admin/users`.
 - [x] **M10.4** Fix `docs/risk-register.md`: treatment counts must match list.
-- [ ] **M10.5** Fix `docs/eval.md`: consistent counts.
+- [x] **M10.5** Fix `docs/eval.md`: consistent counts.
 - [ ] **M10.6** Update README: remove 🚧, add real screenshots or remove placeholder references.
 - [ ] **M10.7** Fix audit log claims: document actual behavior (stores args, truncates to 100 chars, includes PII).
 
