@@ -16,7 +16,7 @@ DarPilot is a **secure-by-design AI assistant** for a fictional Moroccan real-es
 
 ```mermaid
 graph TB
-    subgraph "Frontend (Next.js + Tailwind)"
+    subgraph "Frontend (Next.js + Tailwind + shadcn/ui)"
         UI[User Interface]
         Dashboard[Agent Dashboard]
         Listings[Listings Page]
@@ -228,7 +228,7 @@ darpilot/
 │   ├── database.py    # SQLite connection management
 │   ├── schema.sql     # Database schema
 │   └── requirements.txt
-├── frontend/          # Next.js + Tailwind
+├── frontend/          # Next.js + Tailwind + shadcn/ui (components in frontend/components/ui)
 │   ├── app/           # App Router pages
 │   ├── components/    # React components
 │   └── lib/api.ts     # Typed API client

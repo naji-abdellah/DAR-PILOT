@@ -1,77 +1,110 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { Building2, LogIn, LogOut, Menu, X } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { clearToken } from "@/lib/api";
 import { useToken } from "@/lib/useToken";
+import { cn } from "@/lib/utils";
+
+const PUBLIC_LINKS = [
+  { href: "/", label: "Home" },
+  { href: "/listings", label: "Listings" },
+  { href: "/leads/new", label: "Contact Us" },
+  { href: "/chat", label: "Assistant" },
+];
+
+function isActive(pathname: string, href: string): boolean {
+  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+}
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
   // localStorage does not exist during server rendering; useToken handles
   // that and re-renders when the user logs in or out.
   const token = useToken();
+  const links = token ? [...PUBLIC_LINKS, { href: "/dashboard", label: "Dashboard" }] : PUBLIC_LINKS;
+
+  const navLink = (href: string, label: string, mobile = false) => (
+    <Link
+      key={href}
+      href={href}
+      onClick={() => setOpen(false)}
+      aria-current={isActive(pathname, href) ? "page" : undefined}
+      className={cn(
+        buttonVariants({ variant: "ghost", size: mobile ? "lg" : "sm" }),
+        mobile && "w-full justify-start",
+        isActive(pathname, href) ? "bg-muted text-foreground" : "text-muted-foreground",
+      )}
+    >
+      {label}
+    </Link>
+  );
+
+  const authButton = (mobile = false) =>
+    token ? (
+      <Button
+        variant="outline"
+        size={mobile ? "lg" : "sm"}
+        className={cn(mobile && "w-full justify-start")}
+        onClick={() => {
+          clearToken();
+          setOpen(false);
+        }}
+      >
+        <LogOut data-icon="inline-start" />
+        Log out
+      </Button>
+    ) : (
+      <Link
+        href="/login"
+        onClick={() => setOpen(false)}
+        className={cn(buttonVariants({ size: mobile ? "lg" : "sm" }), mobile && "w-full justify-start")}
+      >
+        <LogIn data-icon="inline-start" />
+        Log in
+      </Link>
+    );
 
   return (
-    <nav className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-lg tracking-tight">DarPilot</span>
-            <span className="text-xs font-mono text-muted-foreground">secure-by-design</span>
-          </div>
-          <div className="hidden md:flex items-center gap-6">
-            <Link href="/" className="text-sm font-medium hover:underline">Home</Link>
-            <Link href="/listings" className="text-sm font-medium hover:underline">Listings</Link>
-            <Link href="/leads/new" className="text-sm font-medium hover:underline">Contact Us</Link>
-            <Link href="/chat" className="text-sm font-medium hover:underline">Assistant</Link>
-            {token ? (
-              <>
-                <Link href="/dashboard" className="text-sm font-medium hover:underline">Dashboard</Link>
-                <button
-                  onClick={() => clearToken()}
-                  className="text-sm font-medium text-red-600 hover:underline"
-                >
-                  Logout
-                </button>
-              </>
-            ) : (
-              <>
-                <Link href="/login" className="text-sm font-medium text-blue-600 hover:underline">Log in</Link>
-              </>
-            )}
-          </div>
-          <button
-            className="md:hidden p-2 text-sm font-medium"
-            onClick={() => setOpen(!open)}
-            aria-label="Open menu"
-          >
-            Menu
-          </button>
+    <nav className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
+          <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Building2 className="size-4" aria-hidden />
+          </span>
+          <span className="font-semibold tracking-tight">DarPilot</span>
+          <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
+            secure-by-design
+          </span>
+        </Link>
+
+        <div className="hidden items-center gap-1 md:flex">
+          {links.map((l) => navLink(l.href, l.label))}
+          <div className="ml-2">{authButton()}</div>
         </div>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="md:hidden"
+          onClick={() => setOpen(!open)}
+          aria-label={open ? "Close menu" : "Open menu"}
+          aria-expanded={open}
+        >
+          {open ? <X /> : <Menu />}
+        </Button>
       </div>
+
       {open && (
-        <div className="md:hidden border-b border-border p-4 bg-background">
-          <Link href="/" className="block py-2 text-sm font-medium hover:underline">Home</Link>
-          <Link href="/listings" className="block py-2 text-sm font-medium hover:underline">Listings</Link>
-          <Link href="/leads/new" className="block py-2 text-sm font-medium hover:underline">Contact Us</Link>
-          <Link href="/chat" className="block py-2 text-sm font-medium hover:underline">Assistant</Link>
-          {token ? (
-            <>
-              <Link href="/dashboard" className="block py-2 text-sm font-medium hover:underline">Dashboard</Link>
-              <button
-                onClick={() => clearToken()}
-                className="block py-2 text-sm font-medium text-red-600 hover:underline"
-              >
-                Logout
-              </button>
-            </>
-          ) : (
-            <Link href="/login" className="block py-2 text-sm font-medium text-blue-600 hover:underline">Log in</Link>
-          )}
+        <div className="flex flex-col gap-1 border-t bg-background p-3 md:hidden">
+          {links.map((l) => navLink(l.href, l.label, true))}
+          <div className="mt-2">{authButton(true)}</div>
         </div>
       )}
     </nav>
   );
 }
-
-
