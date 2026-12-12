@@ -2,18 +2,33 @@
 
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 # Conversation history limits (shared with the agent in ai/agent.py).
 MAX_HISTORY_LENGTH = 20  # turns
 MAX_HISTORY_TURN_LENGTH = 2000  # characters per turn
 
+# bcrypt only uses the first 72 bytes of a password, and bcrypt 5 refuses
+# longer ones. The limit is in UTF-8 bytes, not characters: an Arabic
+# letter takes 2 bytes, so 36 Arabic letters already reach it.
+MAX_PASSWORD_BYTES = 72
+
 
 class UserRegister(BaseModel):
     username: str = Field(..., min_length=1, max_length=50)
     email: EmailStr
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8)  # max: password_fits_bcrypt
     role: str = Field("agent", pattern="^(admin|agent|viewer)$")
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            raise ValueError(
+                f"Password is too long: at most {MAX_PASSWORD_BYTES} bytes "
+                "(72 Latin letters or digits, about 36 Arabic letters)"
+            )
+        return value
 
 
 class UserLogin(BaseModel):

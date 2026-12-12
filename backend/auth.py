@@ -18,6 +18,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend import repositories
+from backend.schemas import MAX_PASSWORD_BYTES
 
 # ── Configuration ─────────────────────────────────────────────────────────
 
@@ -34,15 +35,23 @@ security = HTTPBearer(auto_error=False)
 # ── Password hashing ─────────────────────────────────────────────────────
 
 def hash_password(password: str) -> str:
-    """Return a bcrypt hash of ``password``."""
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    """Return a bcrypt hash of ``password`` (at most MAX_PASSWORD_BYTES bytes)."""
+    encoded = password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Password is too long: at most {MAX_PASSWORD_BYTES} bytes")
+    return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Check ``plain_password`` against a bcrypt hash."""
-    return bcrypt.checkpw(
-        plain_password.encode("utf-8"), hashed_password.encode("utf-8")
-    )
+    """Check ``plain_password`` against a bcrypt hash.
+
+    A password longer than MAX_PASSWORD_BYTES can never have been registered,
+    so it is simply wrong (bcrypt 5 would raise instead of returning False).
+    """
+    encoded = plain_password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        return False
+    return bcrypt.checkpw(encoded, hashed_password.encode("utf-8"))
 
 
 # ── JWT ──────────────────────────────────────────────────────────────────
