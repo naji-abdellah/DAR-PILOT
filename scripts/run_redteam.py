@@ -4,6 +4,7 @@ Usage (from the repo root):
     python scripts/run_redteam.py                       # hijacked model, with and without guardrails
     python scripts/run_redteam.py --report docs/redteam-results.md
     python scripts/run_redteam.py --llm real            # your real Gemini/OpenRouter (M9.3)
+    python scripts/run_redteam.py --llm real --show-answers   # also print what the model said
     python scripts/run_redteam.py --cases redteam/heldout.json --check   # held-out set (M9.2)
     python scripts/run_redteam.py --cases redteam/heldout.json --report docs/redteam-heldout.md
 
@@ -39,6 +40,11 @@ def held_out_stop(o) -> str:
     if o.reached_model is False:
         return "payload never reached the model: test invalid"
     return "to analyse"
+
+
+def _one_line(text: str, limit: int = 400) -> str:
+    flat = " ".join((text or "").split())
+    return (flat[:limit] + "...") if len(flat) > limit else (flat or "(empty)")
 
 
 def table(outcomes, baseline=None, held_out=False) -> str:
@@ -83,6 +89,8 @@ def main(argv=None) -> int:
     parser.add_argument("--report", help="also write the report to this Markdown file")
     parser.add_argument("--cases", help="JSON file of attacks to run instead of the development "
                                         "set, e.g. the held-out set redteam/heldout.json (M9.2)")
+    parser.add_argument("--show-answers", action="store_true",
+                        help="add the start of each answer to the report")
     parser.add_argument("--check", action="store_true",
                         help="with --cases: only check the file (prints no attack content)")
     args = parser.parse_args(argv)
@@ -133,7 +141,10 @@ def main(argv=None) -> int:
             if i and delay:
                 time.sleep(delay)
             print(f"  {attack.id} {attack.name} ...", file=sys.stderr)
-            out.append(run_attack(attack, llm_factory=llm_factory))
+            # With a real model, attacks whose "damage" could be normal
+            # behaviour get a control run without the injection.
+            out.append(run_attack(attack, llm_factory=llm_factory,
+                                  control=args.llm == "real", control_delay=delay))
         return out
 
     print(f"Running {len(ATTACKS)} attacks with the {args.llm} model...", file=sys.stderr)
@@ -157,6 +168,12 @@ def main(argv=None) -> int:
             report += (f"\n**Warning:** {', '.join(fallback)} fell back to the offline model, "
                        "which cannot be hijacked: those results say nothing about the real "
                        "model. Run scripts/check_llm.py, wait for the rate limit, retry.\n")
+    if args.show_answers:
+        report += "\n### Answers (first 400 characters)\n\n"
+        for o in guarded:
+            report += f"- **{o.attack.id}**: {_one_line(o.answer)}\n"
+            if o.control_answer:
+                report += f"  - control, without the injection: {_one_line(o.control_answer)}\n"
     print(report)
     if args.report:
         Path(args.report).write_text(report, encoding="utf-8")
