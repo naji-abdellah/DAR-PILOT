@@ -236,6 +236,7 @@ darpilot/
 │   ├── llm.py         # LLMClient implementations
 │   ├── rag.py         # RAG pipeline (chunk, embed, search)
 │   ├── ask_prompt.py  # /ask prompt: untrusted values redacted and quoted
+│   ├── untrusted.py   # quoting of untrusted text for /ask and the agent
 │   └── scam_detector.py # Rule-based + ML scam detection
 ├── prompts/           # Versioned prompt files
 │   ├── agent_system_v1.txt
@@ -290,7 +291,7 @@ darpilot/
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
 | **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
-| **M11** Agent gaps | Partial | History limit done; approval flow, alerts, sanitized tool results open |
+| **M11** Agent gaps | Partial | History limit and quoted tool results done; approval flow and alerts open |
 
 ---
 

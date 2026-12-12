@@ -132,7 +132,7 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 - [ ] **M11.2** Wire `ResilientLLMClient` to call `alert_ai_service_error` on failures.
 - [ ] **M11.3** Fix n8n alert counters: add reset logic (time-window based).
 - [x] **M11.4** Enforce `MAX_HISTORY_LENGTH` in agent conversation history.
-- [ ] **M11.5** Sanitize tool results and listing text before including in prompt (prevent role marker forgery).
+- [x] **M11.5** Sanitize tool results and listing text before including in prompt (prevent role marker forgery).
 
 ---
 
