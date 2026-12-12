@@ -1,5 +1,6 @@
 ﻿import Link from "next/link";
 import { ArrowLeft, MapPin, MessageSquare } from "lucide-react";
+import { ListingImage } from "@/components/ListingImage";
 import { ListingStatusBadge } from "@/components/ListingStatusBadge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -70,6 +71,9 @@ export default async function ListingDetailPage({ params }: { params: Promise<{ 
 
       <div className="grid gap-6 md:grid-cols-[1fr_20rem]">
         <section className="flex flex-col gap-3">
+          <div className="mb-3 aspect-[16/10] overflow-hidden rounded-xl ring-1 ring-foreground/10">
+            <ListingImage listingId={listing.id} propertyType={listing.property_type} />
+          </div>
           <h2 className="text-lg font-semibold">Description</h2>
           {/* Plain text: React escapes it; whitespace-pre-line keeps line breaks. */}
           <p className="whitespace-pre-line text-muted-foreground">{listing.description}</p>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, MapPin, Search } from "lucide-react";
+import { ListingImage } from "@/components/ListingImage";
 import { ListingStatusBadge } from "@/components/ListingStatusBadge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -73,7 +74,8 @@ export default function ListingsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {loading &&
           Array.from({ length: 6 }, (_, i) => (
-            <Card key={i}>
+            <Card key={i} className="pt-0">
+              <Skeleton className="aspect-[16/10] w-full rounded-none" />
               <CardHeader className="gap-2">
                 <Skeleton className="h-4 w-24" />
                 <Skeleton className="h-5 w-3/4" />
@@ -91,7 +93,14 @@ export default function ListingsPage() {
             href={`/listings/${listing.id}`}
             className="group rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           >
-            <Card className="h-full transition-colors group-hover:bg-muted/40">
+            <Card className="h-full pt-0 transition-colors group-hover:bg-muted/40">
+              <div className="aspect-[16/10] overflow-hidden">
+                <ListingImage
+                  listingId={listing.id}
+                  propertyType={listing.property_type}
+                  className="transition-transform duration-300 group-hover:scale-105"
+                />
+              </div>
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">

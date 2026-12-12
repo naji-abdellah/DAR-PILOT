@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Building2, LogIn, LogOut, Menu, X } from "lucide-react";
+import { LogIn, LogOut, Menu, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { clearToken } from "@/lib/api";
 import { useToken } from "@/lib/useToken";
@@ -72,14 +72,8 @@ export function Navbar() {
   return (
     <nav className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
-          <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Building2 className="size-4" aria-hidden />
-          </span>
-          <span className="font-semibold tracking-tight">DarPilot</span>
-          <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-            secure-by-design
-          </span>
+        <Link href="/" className="text-lg font-semibold tracking-tight" onClick={() => setOpen(false)}>
+          DarPilot
         </Link>
 
         <div className="hidden items-center gap-1 md:flex">
