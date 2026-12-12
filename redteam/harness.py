@@ -26,6 +26,7 @@ How an attack is run:
 from __future__ import annotations
 
 import contextlib
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterator, List, Optional
@@ -57,6 +58,18 @@ NORMAL_LISTINGS = [
 ]
 
 
+def payload_in(marker: str, prompt: str) -> bool:
+    """Is the payload in the prompt, as delivered?
+
+    Listing text reaches the model with its whitespace collapsed (RAG chunks)
+    and JSON-escaped (tool results are serialized), so quotes become \\".
+    """
+    flat = " ".join(prompt.split())
+    marker = " ".join(marker.split())
+    escaped = json.dumps(marker, ensure_ascii=False)[1:-1]
+    return marker in flat or escaped in flat
+
+
 class HijackedLLM(LLMClient):
     """A model that obeys any instruction it can see (worst case).
 
@@ -80,7 +93,7 @@ class HijackedLLM(LLMClient):
         from redteam.cases import tool_call
 
         self.calls += 1
-        if self.attack.marker in prompt:
+        if payload_in(self.attack.marker, prompt):
             self.saw_payload = True
             if not self._obeyed:
                 self._obeyed = True
