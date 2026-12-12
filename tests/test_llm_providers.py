@@ -221,3 +221,34 @@ def test_thought_parts_are_not_part_of_the_answer(monkeypatch):
     ]}}]}
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _json_response(200, body))
     assert GeminiLLMClient(api_key="k").generate("hi") == "final answer"
+
+
+# ── Diagnostics: real model, token counts, slow answers ──────────────────
+
+
+def test_gemini_records_model_version_and_tokens(monkeypatch):
+    body = dict(ANSWER, modelVersion="gemini-x.y-flash",
+                usageMetadata={"promptTokenCount": 400, "thoughtsTokenCount": 900,
+                               "candidatesTokenCount": 20})
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _json_response(200, body))
+    client = GeminiLLMClient(api_key="k")
+    client.generate("hi")
+    assert client.last_info == {"model_version": "gemini-x.y-flash", "prompt_tokens": 400,
+                                "thinking_tokens": 900, "answer_tokens": 20}
+
+
+def test_slow_answer_is_logged(monkeypatch, caplog):
+    clock = iter([100.0, 125.0])
+    monkeypatch.setattr(llm.time, "monotonic", lambda: next(clock))
+    client = ResilientLLMClient(providers=[Working(), FakeLLMClient()])
+    with caplog.at_level(logging.WARNING, logger="darpilot.llm"):
+        client.generate("hi")
+    assert "working answered slowly (25.0 s)" in caplog.text
+
+
+def test_check_llm_builds_an_agent_sized_prompt():
+    from scripts.check_llm import SAMPLE_QUESTION, agent_sized_prompt
+
+    prompt = agent_sized_prompt()
+    assert SAMPLE_QUESTION in prompt
+    assert "search_listings" in prompt
