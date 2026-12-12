@@ -365,6 +365,42 @@ def redact_pii(text: str) -> str:
     return result
 
 
+PLACEHOLDER = re.compile(r"\[(?:EMAIL|PHONE)_\d+\]")
+
+
+class PIIVault:
+    """Numbered placeholders for PII, kept on the server for one request.
+
+    ``redact`` swaps each email or phone number for ``[EMAIL_1]``,
+    ``[PHONE_1]``... before text reaches the LLM; ``restore`` swaps them back
+    after. The LLM never sees the real values, yet a tool such as
+    ``create_lead`` can still receive them. The same value always gets the
+    same placeholder, and a placeholder the vault does not know stays as is.
+    """
+
+    def __init__(self) -> None:
+        self._token_by_value: Dict[str, str] = {}
+        self._value_by_token: Dict[str, str] = {}
+        self._counts: Dict[str, int] = {}
+
+    def _token_for(self, kind: str, value: str) -> str:
+        if value not in self._token_by_value:
+            self._counts[kind] = self._counts.get(kind, 0) + 1
+            token = f"[{kind}_{self._counts[kind]}]"
+            self._token_by_value[value] = token
+            self._value_by_token[token] = value
+        return self._token_by_value[value]
+
+    def redact(self, text: str) -> str:
+        for pattern, label in PII_PATTERNS:
+            kind = label.strip("[]")  # "[EMAIL]" -> "EMAIL"
+            text = pattern.sub(lambda m, k=kind: self._token_for(k, m.group(0)), text)
+        return text
+
+    def restore(self, text: str) -> str:
+        return PLACEHOLDER.sub(lambda m: self._value_by_token.get(m.group(0), m.group(0)), text)
+
+
 # ── Prompt Injection Detection ───────────────────────────────────────────────
 
 def detect_injection(text: str) -> Optional[Dict[str, Any]]:
@@ -404,7 +440,12 @@ def log_agent_action(
     args: Dict[str, Any],
     result: ToolResult,
 ) -> None:
-    """Log an agent tool invocation to audit_log."""
+    """Log an agent tool invocation to audit_log, with emails/phones redacted.
+
+    Tool arguments can now hold real contact details (restored for
+    create_lead), and blocked messages are logged too: the audit log must
+    never store personal data, so the whole entry is redacted.
+    """
     details = {
         "tool": tool_name,
         "args": args,
@@ -417,7 +458,7 @@ def log_agent_action(
             action=action,
             table_name="agent_actions",
             record_id=None,
-            details=json.dumps(details, ensure_ascii=False),
+            details=redact_pii(json.dumps(details, ensure_ascii=False, default=str)),
         )
     except Exception:
         # Never let audit logging break the main flow
@@ -533,7 +574,49 @@ class Agent:
                 continue
         return calls
 
-    def _execute_tool(self, tool_name: str, args: Dict[str, Any], user_id: Optional[int]) -> ToolResult:
+    @staticmethod
+    def _prepare_lead_args(
+        args: Dict[str, Any],
+        user_id: Optional[int],
+        vault: Optional["PIIVault"],
+        user_text: str,
+    ) -> Dict[str, Any]:
+        """Put the real contact details back into create_lead arguments.
+
+        The LLM only saw placeholders such as ``[EMAIL_1]``; they are restored
+        here. Contact details must come from the user, never from the LLM:
+        an email or phone is kept only if the user typed it (``user_text``)
+        or it is the logged-in account's email. Anything else (invented by
+        the model, or planted by a prompt injection) is replaced by the
+        account email, or dropped for a phone.
+        """
+        def restore(value: Any) -> Any:
+            return vault.restore(value) if vault and isinstance(value, str) else value
+
+        prepared = {key: restore(value) for key, value in args.items()}
+        account = services.get_user_by_id(user_id) if user_id is not None else None
+        account_email = account["email"] if account else None
+
+        email = str(prepared.get("email") or "").strip()
+        if not email or (email not in user_text and email != account_email):
+            prepared["email"] = account_email or ""  # "" fails validation below
+
+        phone = str(prepared.get("phone") or "").strip()
+        if phone and phone not in user_text:
+            prepared["phone"] = None
+
+        if not str(prepared.get("name") or "").strip() and account:
+            prepared["name"] = account["username"]
+        return prepared
+
+    def _execute_tool(
+        self,
+        tool_name: str,
+        args: Dict[str, Any],
+        user_id: Optional[int],
+        vault: Optional["PIIVault"] = None,
+        user_text: str = "",
+    ) -> ToolResult:
         """Execute a tool with validation and logging."""
         if tool_name not in ALLOWED_TOOLS:
             result = ToolResult(success=False, error=f"Tool '{tool_name}' is not allowed")
@@ -554,6 +637,9 @@ class Agent:
             result = ToolResult(success=False, error=f"Tool '{tool_name}' not found")
             log_agent_action(user_id, "tool_error", tool_name, args, result)
             return result
+
+        if tool_name == "create_lead" and isinstance(args, dict):
+            args = self._prepare_lead_args(args, user_id, vault, user_text)
 
         # Validate arguments
         try:
@@ -594,13 +680,16 @@ class Agent:
     @staticmethod
     def _clean_history(
         conversation_history: Optional[List[Dict[str, str]]],
+        vault: Optional["PIIVault"] = None,
     ) -> tuple[List[Dict[str, str]], Optional[str]]:
         """Filter client-supplied history and check it for injection.
 
         Drops turns whose role is not user/assistant, truncates and
-        PII-redacts content. Returns ``(clean_turns, error)``; ``error`` is set
-        when a turn fails ``validate_input``.
+        PII-redacts content (with ``vault`` placeholders when given). Returns
+        ``(clean_turns, error)``; ``error`` is set when a turn fails
+        ``validate_input``.
         """
+        redact = vault.redact if vault else redact_pii
         clean: List[Dict[str, str]] = []
         for turn in conversation_history or []:
             role = str(turn.get("role", "")).strip().lower()
@@ -610,7 +699,7 @@ class Agent:
             error = validate_input(content)
             if error:
                 return [], error
-            clean.append({"role": role, "content": redact_pii(content)})
+            clean.append({"role": role, "content": redact(content)})
         return clean, None
 
 
@@ -623,7 +712,9 @@ class Agent:
         """Run the agent for one user message."""
         # Input validation (guardrails): the message AND every prior turn,
         # since history is client-supplied and could smuggle an injection.
-        clean_history, history_error = self._clean_history(conversation_history)
+        # One vault per request: real emails/phones stay on the server.
+        vault = PIIVault()
+        clean_history, history_error = self._clean_history(conversation_history, vault)
         validation_error = validate_input(user_message) or history_error
         if validation_error:
             # Extract attack type from validation error
@@ -631,9 +722,9 @@ class Agent:
             if "detected " in validation_error:
                 attack_type = validation_error.split("detected ")[1].split(".")[0]
             
-            # Alert n8n
-            alert_blocked_prompt(user_id, attack_type, user_message)
-            
+            # Alert n8n (redacted: alerts must not carry personal data)
+            alert_blocked_prompt(user_id, attack_type, redact_pii(user_message))
+
             log_agent_action(user_id, "input_blocked", "validation", {"message": user_message[:100]}, ToolResult(success=False, error=validation_error))
             return {
                 "answer": f"Je ne peux pas traiter cette demande. {validation_error}."
@@ -646,7 +737,14 @@ class Agent:
             }
 
         # Redact PII from user message before sending to LLM
-        safe_message = redact_pii(user_message)
+        safe_message = vault.redact(user_message)
+        # What the user typed this request: contact details for create_lead
+        # must come from here (or the account), never from the LLM.
+        user_text = "\n".join(
+            [user_message]
+            + [str(t.get("content", "")) for t in (conversation_history or [])
+               if str(t.get("role", "")).strip().lower() == "user"]
+        )
 
         # Build conversation
         messages = [{"role": "system", "content": self._build_system_prompt()}]
@@ -677,9 +775,10 @@ class Agent:
             tool_calls = self._extract_tool_calls(response)
 
             if not tool_calls:
-                # No tool calls, return the response
+                # No tool calls, return the response, with the user's own
+                # contact details put back in place of the placeholders.
                 return {
-                    "answer": response,
+                    "answer": vault.restore(response),
                     "tool_calls": tool_results,
                     "iterations": iteration,
                     "provider": self._provider_name(),
@@ -689,7 +788,7 @@ class Agent:
             for call in tool_calls:
                 tool_name = call.get("tool")
                 args = call.get("args", {})
-                result = self._execute_tool(tool_name, args, user_id)
+                result = self._execute_tool(tool_name, args, user_id, vault, user_text)
                 tool_results.append({
                     "tool": tool_name,
                     "args": args,
@@ -703,7 +802,11 @@ class Agent:
                     result_text = json.dumps(result.data, ensure_ascii=False, default=str)
                 else:
                     result_text = f"Error: {result.error}"
-                messages.append({"role": "tool", "content": f"{tool_name}: {result_text}"})
+                # Tool results go back to the LLM: redact them too (a created
+                # lead holds the real email again).
+                messages.append(
+                    {"role": "tool", "content": f"{tool_name}: {vault.redact(result_text)}"}
+                )
 
         return {
             "answer": "Maximum iterations reached. Please try again or escalate to human.",
