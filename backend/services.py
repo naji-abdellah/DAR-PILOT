@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import json
+import sqlite3
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -99,6 +100,10 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     return repositories.get_user_by_id(user_id)
 
 
+class AccountTakenError(ValueError):
+    """The username or email already belongs to an account."""
+
+
 def register_user_account(
     username: str, email: str, password: str, role: str = "agent"
 ) -> Dict[str, Any]:
@@ -112,7 +117,10 @@ def register_user_account(
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
     password_hash = auth.hash_password(password)
-    user_id = repositories.create_user(username, email, password_hash, role)
+    try:
+        user_id = repositories.create_user(username, email, password_hash, role)
+    except sqlite3.IntegrityError as exc:  # UNIQUE username / email
+        raise AccountTakenError("Username or email is already taken") from exc
     return {"id": user_id, "username": username, "email": email, "role": role}
 
 
