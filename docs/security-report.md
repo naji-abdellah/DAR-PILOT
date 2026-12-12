@@ -174,9 +174,9 @@ positives" claim had no reproducible evidence and has been removed.
 
 | Event | `action` | Written by | `details` |
 |---|---|---|---|
-| Agent tool ran | `tool_executed` | `log_agent_action` (`ai/agent.py`) | `{"tool", "args", "success", "error"}`, where `args` are the validated arguments (for `create_lead`: the real name, email, phone and message) |
+| Agent tool ran | `tool_executed` | `log_agent_action` (`ai/agent.py`) | `{"tool", "args", "success", "error"}`, where `args` are the validated arguments with personal fields replaced by their length (see below); `record_id` = id of the lead or visit created |
 | Agent tool refused | `tool_blocked` (not allowlisted), `tool_forbidden_for_role`, `tool_validation_error`, `tool_error`, `tool_requires_approval` | same | same shape; `args` before validation (validated ones for `tool_requires_approval`) |
-| Message blocked by the input filter | `input_blocked` | same | `tool` = `validation`, `args.message` = the message **redacted, then cut to 100 characters**, `error` = the filter's reason (attack type) |
+| Message blocked by the input filter | `input_blocked` | same | `tool` = `validation`, `args.excerpt` = the message **redacted, then cut to 100 characters**, `error` = the filter's reason (attack type) |
 | Admin sends a test alert | `security_alert_sent` | `_audit_manual_alert` (`backend/routes.py`) | `{"kind", "label"}`; the alert payload is not stored |
 
 **What it does not record:**
@@ -186,18 +186,27 @@ positives" claim had no reproducible evidence and has been removed.
   Only the agent's tool calls are audited.
 - The full conversation, or the model's answers.
 
-**Personal data in the log.** The whole `details` text goes through
-`redact_pii`:
-- **Redacted:** emails, and phone numbers written as 10 digits
-  (`0611223344`) or with a +212 or 00212 prefix (`+212611223344`).
-- **Kept as typed:**
-  - names, for example the `name` argument of `create_lead`;
-  - free text, such as a lead's `message` or an escalation's
-    `reason`/`summary`, which may hold an address;
-  - phone numbers written with spaces or dashes (`06 11 22 33 44`).
+**Personal data in the log.** Two layers:
+1. **Personal fields.** Tool arguments that hold contact details or free
+   text about a person are stored as their length only, for example
+   `"name": "[14 chars]"`. These are `name`, `email`, `phone`, `message`,
+   `notes`, `reason` and `summary` (`AUDIT_PERSONAL_FIELDS` in
+   `ai/agent.py`). The lead or visit itself is referenced by `record_id`,
+   and its data stays in its own table.
+2. **Redaction.** The whole `details` text then goes through `redact_pii`.
+   It masks emails and Moroccan phone numbers, written in one block
+   (`0611223344`, `+212611223344`) or in groups (`06 11 22 33 44`,
+   `06-11-22-33-44`, `+212 6 11 22 33 44`).
 
-So the log still holds personal data. It must be protected like the
-`leads` table.
+**What can remain:**
+- A name typed in a blocked message (the 100-character `excerpt`), kept
+  as evidence of the attack.
+- A name in a search `query`.
+- Contact details in formats the patterns do not know, such as foreign
+  numbers.
+
+The log is therefore close to, but not entirely, free of personal data.
+Keep it as protected as the `leads` table.
 
 Fixed in M10.7: the blocked message used to be cut to 100 characters
 *before* redaction. An email or phone crossing the cut (`salma@exam`) no
