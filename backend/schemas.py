@@ -1,8 +1,12 @@
 """Pydantic request/response models for DarPilot."""
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
+
+# Conversation history limits (shared with the agent in ai/agent.py).
+MAX_HISTORY_LENGTH = 20  # turns
+MAX_HISTORY_TURN_LENGTH = 2000  # characters per turn
 
 
 class UserRegister(BaseModel):
@@ -62,5 +66,21 @@ class AIErrorAlert(BaseModel):
     error: str
 
 
+class HistoryTurn(BaseModel):
+    """One prior turn of a conversation, as sent by the client.
+
+    The client controls this data, so it is untrusted: only ``user`` and
+    ``assistant`` roles are accepted (no ``system``), and each turn is
+    length-limited like a question.
+    """
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=MAX_HISTORY_TURN_LENGTH)
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
+    # Bounded so a client cannot send thousands of turns (cost / DoS).
+    conversation_history: Optional[List[HistoryTurn]] = Field(
+        None, max_length=MAX_HISTORY_LENGTH
+    )
