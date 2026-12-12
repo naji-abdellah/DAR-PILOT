@@ -230,13 +230,18 @@ longer matched the patterns and was stored in pieces. The test is
 
 | Workflow | Trigger | Condition |
 |---|---|---|
-| Security alerting | blocked prompt | more than 5 |
-| Security alerting | failed login | more than 10 |
+| Security alerting | blocked prompt | more than 5 in the last 10 minutes; then no new e-mail for 10 minutes |
+| Security alerting | failed login | more than 10 in the last 10 minutes; then no new e-mail for 10 minutes |
 | AI service error | a live LLM provider fails (`ResilientLLMClient`, `ai/llm.py`); also `/security/ai-error` (admin, manual test) | one alert per provider per 10 minutes (`DARPILOT_AI_ALERT_COOLDOWN_SECONDS`) |
 
 **Limits of the monitoring:**
-- The n8n counters are never reset, so "more than 5" means since the
-  workflow started, not within a time window (M11.3).
+- The n8n counts use a 10-minute sliding window kept in n8n's workflow
+  static data (M11.3). n8n saves it only when the workflow is active and
+  called by its webhook, not in manual test runs, and calls it an
+  experimental feature that may be unreliable under many executions at
+  once: two events at the same instant can be counted as one.
+- The window code is tested outside n8n (`tests/test_n8n_workflows.py`,
+  run with Node.js); the workflows were not run in a live n8n for M11.3.
 - The AI-error cooldown is kept in memory: it restarts with the server,
   and each server process has its own.
 - The alert says which provider failed and the error type and message

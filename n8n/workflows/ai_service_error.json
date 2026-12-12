@@ -16,12 +16,14 @@
     },
     {
       "parameters": {
-        "functionCode": "const error = $json.error || 'Unknown error';\nconst endpoint = $json.endpoint || 'unknown';\nconst timestamp = new Date().toISOString();\n\nreturn [{ json: { error, endpoint, timestamp, alert: true } }];"
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// The webhook puts the posted JSON under \"body\" (sent by the backend:\n// alert_ai_service_error, automatic since M11.2).\nconst body = $input.first().json.body || {};\nreturn [{ json: {\n  error: String(body.error || 'Unknown error').slice(0, 500),\n  endpoint: String(body.endpoint || 'unknown').slice(0, 200),\n  timestamp: new Date().toISOString(),\n  alert: true,\n} }];\n"
       },
       "id": "parse-error",
       "name": "Parse Error",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [500, 300]
     },
     {
@@ -40,12 +42,14 @@
     },
     {
       "parameters": {
-        "functionCode": "return [{ json: { status: 'error_logged', timestamp: new Date().toISOString() } }];"
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { status: 'error_logged', timestamp: new Date().toISOString() } }];"
       },
       "id": "log-error",
       "name": "Log Error",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [750, 400]
     },
     {

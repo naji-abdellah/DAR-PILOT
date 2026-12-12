@@ -30,17 +30,17 @@
     {
       "parameters": {
         "conditions": {
-          "string": [
+          "boolean": [
             {
-              "value1": "={{ $json.blocked_count || 0 }}",
-              "operation": "greaterThan",
-              "value2": 5
+              "value1": "={{ $json.alert }}",
+              "operation": "equal",
+              "value2": true
             }
           ]
         }
       },
       "id": "check-blocked-threshold",
-      "name": "Check: Blocked Count > 5",
+      "name": "Check: More Than 5 in 10 min",
       "type": "n8n-nodes-base.if",
       "typeVersion": 1,
       "position": [500, 300]
@@ -48,39 +48,43 @@
     {
       "parameters": {
         "conditions": {
-          "string": [
+          "boolean": [
             {
-              "value1": "={{ $json.failed_count || 0 }}",
-              "operation": "greaterThan",
-              "value2": 10
+              "value1": "={{ $json.alert }}",
+              "operation": "equal",
+              "value2": true
             }
           ]
         }
       },
       "id": "check-failed-threshold",
-      "name": "Check: Failed Login Count > 10",
+      "name": "Check: More Than 10 in 10 min",
       "type": "n8n-nodes-base.if",
       "typeVersion": 1,
       "position": [500, 500]
     },
     {
       "parameters": {
-        "functionCode": "const count = $getWorkflowStaticData('global').blocked_count || 0;\n$getWorkflowStaticData('global').blocked_count = count + 1;\nreturn [{ json: { blocked_count: count + 1, timestamp: new Date().toISOString(), ...$json } }];"
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Sliding time window (M11.3): alert when more than THRESHOLD events\n// arrived in the last WINDOW_MINUTES, then stay quiet for one window, so an\n// attack sends one e-mail, not one per event. Old events drop out of the\n// window, so the count resets by itself.\n// n8n saves static data only when the workflow is active and called by its\n// webhook (not in manual test runs).\nconst WINDOW_MINUTES = 10;\nconst THRESHOLD = 5;\nconst MAX_KEPT = 100;\nconst windowMs = WINDOW_MINUTES * 60 * 1000;\nconst data = $getWorkflowStaticData('global');\nconst now = Date.now();\nconst times = (data.blocked_times || []).filter((t) => now - t < windowMs);\ntimes.push(now);\ndata.blocked_times = times.slice(-MAX_KEPT);\nconst lastAlert = data.blocked_last_alert;\nconst quiet = lastAlert !== undefined && now - lastAlert < windowMs;\nconst alert = times.length > THRESHOLD && !quiet;\nif (alert) {\n  data.blocked_last_alert = now;\n}\n// The webhook puts the posted JSON under \"body\". Only known fields are\n// copied, and the computed ones come last so the body cannot override them.\nconst body = $input.first().json.body || {};\nreturn [{ json: {\n  user_id: body.user_id, attack_type: body.attack_type, payload: body.payload, ip: body.ip,\n  count: times.length,\n  window_minutes: WINDOW_MINUTES,\n  alert,\n  timestamp: new Date(now).toISOString(),\n} }];\n"
       },
       "id": "increment-blocked",
-      "name": "Increment Blocked Counter",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
+      "name": "Count Blocked Prompts (10 min window)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [750, 200]
     },
     {
       "parameters": {
-        "functionCode": "const count = $getWorkflowStaticData('global').failed_count || 0;\n$getWorkflowStaticData('global').failed_count = count + 1;\nreturn [{ json: { failed_count: count + 1, timestamp: new Date().toISOString(), ...$json } }];"
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Sliding time window (M11.3): alert when more than THRESHOLD events\n// arrived in the last WINDOW_MINUTES, then stay quiet for one window, so an\n// attack sends one e-mail, not one per event. Old events drop out of the\n// window, so the count resets by itself.\n// n8n saves static data only when the workflow is active and called by its\n// webhook (not in manual test runs).\nconst WINDOW_MINUTES = 10;\nconst THRESHOLD = 10;\nconst MAX_KEPT = 100;\nconst windowMs = WINDOW_MINUTES * 60 * 1000;\nconst data = $getWorkflowStaticData('global');\nconst now = Date.now();\nconst times = (data.failed_login_times || []).filter((t) => now - t < windowMs);\ntimes.push(now);\ndata.failed_login_times = times.slice(-MAX_KEPT);\nconst lastAlert = data.failed_login_last_alert;\nconst quiet = lastAlert !== undefined && now - lastAlert < windowMs;\nconst alert = times.length > THRESHOLD && !quiet;\nif (alert) {\n  data.failed_login_last_alert = now;\n}\n// The webhook puts the posted JSON under \"body\". Only known fields are\n// copied, and the computed ones come last so the body cannot override them.\nconst body = $input.first().json.body || {};\nreturn [{ json: {\n  username: body.username, ip: body.ip,\n  count: times.length,\n  window_minutes: WINDOW_MINUTES,\n  alert,\n  timestamp: new Date(now).toISOString(),\n} }];\n"
       },
       "id": "increment-failed",
-      "name": "Increment Failed Login Counter",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
+      "name": "Count Failed Logins (10 min window)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [750, 400]
     },
     {
@@ -88,7 +92,7 @@
         "fromEmail": "security@darpilot.local",
         "toEmail": "admin@darpilot.local",
         "subject": "🚨 DarPilot Security Alert: Repeated Blocked Prompts",
-        "text": "Alert triggered: {{ $json.blocked_count }} blocked prompts detected in current window.\n\nLatest blocked prompt:\n- User ID: {{ $json.user_id }}\n- Attack Type: {{ $json.attack_type }}\n- Payload: {{ $json.payload }}\n- Timestamp: {{ $json.timestamp }}\n\nPlease investigate.",
+        "text": "Alert triggered: {{ $json.count }} blocked prompts in the last {{ $json.window_minutes }} minutes.\n\nLatest blocked prompt:\n- User ID: {{ $json.user_id }}\n- Attack Type: {{ $json.attack_type }}\n- Payload: {{ $json.payload }}\n- Timestamp: {{ $json.timestamp }}\n\nNo new e-mail for this alert during the next {{ $json.window_minutes }} minutes.\nPlease investigate.",
         "options": {}
       },
       "id": "send-blocked-alert",
@@ -102,7 +106,7 @@
         "fromEmail": "security@darpilot.local",
         "toEmail": "admin@darpilot.local",
         "subject": "🚨 DarPilot Security Alert: Repeated Failed Logins",
-        "text": "Alert triggered: {{ $json.failed_count }} failed login attempts detected.\n\nLatest failed login:\n- Username: {{ $json.username }}\n- IP: {{ $json.ip }}\n- Timestamp: {{ $json.timestamp }}\n\nPossible brute-force attack. Please investigate.",
+        "text": "Alert triggered: {{ $json.count }} failed login attempts in the last {{ $json.window_minutes }} minutes.\n\nLatest failed login:\n- Username: {{ $json.username }}\n- IP: {{ $json.ip }}\n- Timestamp: {{ $json.timestamp }}\n\nNo new e-mail for this alert during the next {{ $json.window_minutes }} minutes.\nPossible brute-force attack. Please investigate.",
         "options": {}
       },
       "id": "send-failed-alert",
@@ -113,13 +117,14 @@
     },
     {
       "parameters": {
-        "options": {},
-        "functionCode": "return [{ json: { success: true, message: 'Alert received and logged' } }];"
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { success: true, message: 'Alert received and logged' } }];"
       },
       "id": "respond-ok",
       "name": "Respond OK",
-      "type": "n8n-nodes-base.function",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [750, 600]
     },
     {
@@ -146,7 +151,7 @@
       "main": [
         [
           {
-            "node": "Increment Blocked Counter",
+            "node": "Count Blocked Prompts (10 min window)",
             "type": "main",
             "index": 0
           }
@@ -157,36 +162,36 @@
       "main": [
         [
           {
-            "node": "Increment Failed Login Counter",
+            "node": "Count Failed Logins (10 min window)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Increment Blocked Counter": {
+    "Count Blocked Prompts (10 min window)": {
       "main": [
         [
           {
-            "node": "Check: Blocked Count > 5",
+            "node": "Check: More Than 5 in 10 min",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Increment Failed Login Counter": {
+    "Count Failed Logins (10 min window)": {
       "main": [
         [
           {
-            "node": "Check: Failed Login Count > 10",
+            "node": "Check: More Than 10 in 10 min",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check: Blocked Count > 5": {
+    "Check: More Than 5 in 10 min": {
       "main": [
         [
           {
@@ -204,7 +209,7 @@
         ]
       ]
     },
-    "Check: Failed Login Count > 10": {
+    "Check: More Than 10 in 10 min": {
       "main": [
         [
           {
