@@ -29,6 +29,25 @@ logger = logging.getLogger("darpilot.llm")
 DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
+# Seconds to wait for one provider answer. Agent prompts are long and current
+# models "think" before answering, so 30 s was too short in practice.
+DEFAULT_LLM_TIMEOUT = 60
+
+# How long current Gemini models reason before answering ("low", "medium",
+# "high"; "minimal" is not supported on every model). "low" keeps the agent
+# fast; an empty value sends no thinking setting at all.
+DEFAULT_GEMINI_THINKING_LEVEL = "low"
+
+
+def _timeout_from_env() -> int:
+    """Read DARPILOT_LLM_TIMEOUT; fall back to the default if missing or bad."""
+    raw = os.environ.get("DARPILOT_LLM_TIMEOUT", "")
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_LLM_TIMEOUT
+    return value if value > 0 else DEFAULT_LLM_TIMEOUT
+
 
 class LLMClient:
     """Interface: generate an answer from a prompt."""
@@ -125,11 +144,11 @@ class BaseLiveLLMClient(LLMClient):
         self,
         api_key: Optional[str] = None,
         model: str = "",
-        timeout: int = 30,
+        timeout: Optional[int] = None,
     ):
         self.api_key = api_key
         self.model = model
-        self.timeout = timeout
+        self.timeout = timeout or _timeout_from_env()
 
     def _retry_with_backoff(self, func, *args, **kwargs):
         """Execute func with exponential backoff on retryable errors."""
@@ -167,32 +186,85 @@ class GeminiLLMClient(BaseLiveLLMClient):
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
-        timeout: int = 30,
+        timeout: Optional[int] = None,
+        thinking_level: Optional[str] = None,
     ):
         model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
         super().__init__(api_key, model, timeout)
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        if thinking_level is None:
+            thinking_level = os.environ.get(
+                "GEMINI_THINKING_LEVEL", DEFAULT_GEMINI_THINKING_LEVEL
+            )
+        self.thinking_level = thinking_level.strip().lower()
         self.url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}"
             f":generateContent"
         )
 
+    def _payload(self, prompt: str, with_thinking: bool) -> dict:
+        payload: dict = {"contents": [{"parts": [{"text": prompt}]}]}
+        if with_thinking and self.thinking_level:
+            payload["generationConfig"] = {
+                "thinkingConfig": {"thinkingLevel": self.thinking_level}
+            }
+        return payload
+
+    @staticmethod
+    def _extract_text(data: dict) -> str:
+        """Return the answer text, or raise a clear error when there is none.
+
+        Gemini can answer without text, e.g. when a safety filter blocks the
+        reply. Indexing blindly would raise a confusing KeyError.
+        """
+        candidates = data.get("candidates") or []
+        if not candidates:
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "unknown")
+            raise RuntimeError(f"Gemini returned no answer (blockReason: {reason})")
+        candidate = candidates[0]
+        parts = (candidate.get("content") or {}).get("parts") or []
+        # Thinking models may add "thought" parts; keep only the answer text.
+        texts = [p["text"] for p in parts if p.get("text") and not p.get("thought")]
+        if not texts:
+            reason = candidate.get("finishReason", "unknown")
+            raise RuntimeError(f"Gemini returned no text (finishReason: {reason})")
+        return "".join(texts)
+
     def generate(self, prompt: str) -> str:
         if not self.api_key:
             raise RuntimeError("GEMINI_API_KEY is not set")
 
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": self.api_key,
+        }
+
         def _call():
-            headers = {
-                "Content-Type": "application/json",
-                "x-goog-api-key": self.api_key,
-            }
-            payload = {"contents": [{"parts": [{"text": prompt}]}]}
-            resp = requests.post(self.url, json=payload, headers=headers, timeout=self.timeout)
+            resp = requests.post(
+                self.url,
+                json=self._payload(prompt, with_thinking=True),
+                headers=headers,
+                timeout=self.timeout,
+            )
+            if resp.status_code == 400 and self.thinking_level:
+                # Older models reject thinkingLevel. Ask once more without it
+                # and stop sending it for the rest of this client's life.
+                logger.warning(
+                    "Gemini model %s rejected thinkingLevel=%s; retrying without it",
+                    self.model,
+                    self.thinking_level,
+                )
+                self.thinking_level = ""
+                resp = requests.post(
+                    self.url,
+                    json=self._payload(prompt, with_thinking=False),
+                    headers=headers,
+                    timeout=self.timeout,
+                )
             if resp.status_code in self.RETRY_STATUS_CODES:
                 raise RuntimeError(f"Gemini rate limited ({resp.status_code})")
             resp.raise_for_status()
-            data = resp.json()
-            return data["candidates"][0]["content"]["parts"][0]["text"]
+            return self._extract_text(resp.json())
 
         return self._retry_with_backoff(_call)
 
@@ -208,7 +280,7 @@ class OpenRouterLLMClient(BaseLiveLLMClient):
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
-        timeout: int = 30,
+        timeout: Optional[int] = None,
     ):
         model = model or os.environ.get("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL
         super().__init__(api_key, model, timeout)

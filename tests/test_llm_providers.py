@@ -113,3 +113,111 @@ def test_failure_log_never_contains_the_api_key(monkeypatch, caplog):
     assert client.last_provider == "offline-demo"
     assert "gemini failed" in caplog.text
     assert secret not in caplog.text
+
+
+# ── Timeout and thinking level (agent prompts timed out at 30 s) ──────────
+
+
+def _json_response(status, body):
+    resp = requests.Response()
+    resp.status_code = status
+    resp.reason = "OK" if status == 200 else "Error"
+    resp._content = __import__("json").dumps(body).encode()
+    return resp
+
+
+ANSWER = {"candidates": [{"content": {"parts": [{"text": "hello"}]}}]}
+
+
+def test_timeout_default_and_override(monkeypatch):
+    monkeypatch.delenv("DARPILOT_LLM_TIMEOUT", raising=False)
+    assert GeminiLLMClient(api_key="k").timeout == llm.DEFAULT_LLM_TIMEOUT == 60
+    monkeypatch.setenv("DARPILOT_LLM_TIMEOUT", "90")
+    assert GeminiLLMClient(api_key="k").timeout == 90
+    assert OpenRouterLLMClient(api_key="k").timeout == 90
+    monkeypatch.setenv("DARPILOT_LLM_TIMEOUT", "not-a-number")
+    assert GeminiLLMClient(api_key="k").timeout == 60
+
+
+def test_gemini_sends_low_thinking_level_and_timeout(monkeypatch):
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    monkeypatch.delenv("DARPILOT_LLM_TIMEOUT", raising=False)
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen["payload"], seen["timeout"] = json, timeout
+        return _json_response(200, ANSWER)
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    assert GeminiLLMClient(api_key="k").generate("hi") == "hello"
+    assert seen["payload"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert seen["timeout"] == 60
+
+
+def test_empty_thinking_level_sends_no_setting(monkeypatch):
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "")
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen["payload"] = json
+        return _json_response(200, ANSWER)
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    GeminiLLMClient(api_key="k").generate("hi")
+    assert "generationConfig" not in seen["payload"]
+
+
+def test_model_rejecting_thinking_level_is_retried_without_it(monkeypatch, caplog):
+    payloads = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        payloads.append(json)
+        if "generationConfig" in json:
+            return _json_response(400, {"error": {"message": "unknown field"}})
+        return _json_response(200, ANSWER)
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    client = GeminiLLMClient(api_key="k", thinking_level="low")
+    with caplog.at_level(logging.WARNING, logger="darpilot.llm"):
+        assert client.generate("hi") == "hello"
+    assert len(payloads) == 2
+    assert "rejected thinkingLevel" in caplog.text
+    # Later calls no longer send the setting.
+    client.generate("again")
+    assert len(payloads) == 3 and "generationConfig" not in payloads[-1]
+
+
+def test_timeout_falls_back_and_is_logged(monkeypatch, caplog):
+    def fake_post(url, json=None, headers=None, timeout=None):
+        raise requests.exceptions.ReadTimeout("Read timed out. (read timeout=60)")
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    client = ResilientLLMClient(providers=[GeminiLLMClient(api_key="k"), FakeLLMClient()])
+    with caplog.at_level(logging.WARNING, logger="darpilot.llm"):
+        client.generate("Question: villa?")
+    assert client.last_provider == "offline-demo"
+    assert "ReadTimeout" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ({"promptFeedback": {"blockReason": "SAFETY"}}, "blockReason: SAFETY"),
+        ({"candidates": [{"finishReason": "SAFETY"}]}, "finishReason: SAFETY"),
+        ({"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]},
+         "finishReason: MAX_TOKENS"),
+    ],
+)
+def test_answer_without_text_gives_a_clear_error(monkeypatch, body, expected):
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _json_response(200, body))
+    with pytest.raises(RuntimeError, match=expected):
+        GeminiLLMClient(api_key="k").generate("hi")
+
+
+def test_thought_parts_are_not_part_of_the_answer(monkeypatch):
+    body = {"candidates": [{"content": {"parts": [
+        {"text": "let me think...", "thought": True},
+        {"text": "final answer"},
+    ]}}]}
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _json_response(200, body))
+    assert GeminiLLMClient(api_key="k").generate("hi") == "final answer"
