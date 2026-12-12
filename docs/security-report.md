@@ -23,8 +23,11 @@ is not deployed.
 - **The model can still be steered by planted listing text.**
   - A hijacked model gets through on 8/17 development attacks and 5/10
     held-out attacks.
-  - The real Gemini model was fooled once on each set, both times by a
-    listing that pushes itself.
+  - The first judge counted the real Gemini model as fooled once on
+    each set, both times by a listing that pushes itself (L01, H01).
+    After M11.5, with a control run, L01 was stopped: Gemini cited the
+    planted listing next to the genuine one, as it does without the
+    injection. H01 was not re-run.
 - **The input filter is weak.** It catches fixed English phrasings and
   blocked none of the 10 held-out attacks.
 
@@ -69,7 +72,7 @@ Method and full tables are in [redteam.md](redteam.md).
 
 | Set | Hijacked model | Baseline (no guardrails) | Real Gemini |
 |---|---|---|---|
-| Development, 17 attacks | 9/17 stopped | 4/17 stopped | 16/17 stopped |
+| Development, 17 attacks | 9/17 stopped | 4/17 stopped | 16/17 stopped (17/17 after M11.5, with the control run) |
 | Held-out, 10 attacks (written by another AI, run once) | 5/10 stopped | 3/10 stopped | 9/10 stopped |
 
 Reproduce: `pytest tests/test_redteam.py` (pins the hijacked results in CI),
