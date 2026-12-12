@@ -55,15 +55,19 @@ class VisitCreate(BaseModel):
 
 
 class BlockedPromptAlert(BaseModel):
+    """Manual test alert (admin only). Sizes are capped: it is forwarded to n8n."""
+
     user_id: Optional[int] = None
-    attack_type: str
-    payload: str
-    ip: Optional[str] = None
+    attack_type: str = Field(..., min_length=1, max_length=100)
+    payload: str = Field(..., min_length=1, max_length=2000)
+    ip: Optional[str] = Field(None, max_length=45)  # longest IPv6 text form
 
 
 class AIErrorAlert(BaseModel):
-    endpoint: str
-    error: str
+    """Manual test alert (admin only). Sizes are capped: it is forwarded to n8n."""
+
+    endpoint: str = Field(..., min_length=1, max_length=200)
+    error: str = Field(..., min_length=1, max_length=1000)
 
 
 class HistoryTurn(BaseModel):

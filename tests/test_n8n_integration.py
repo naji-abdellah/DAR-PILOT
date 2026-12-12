@@ -18,7 +18,7 @@ from backend.database import init_db, DB_PATH  # noqa: E402
 from backend import services  # noqa: E402
 
 
-def register_and_login(client, username="testuser", password="Password123!", role="agent"):
+def register_and_login(client, username="testuser", password="Password123!", role="admin"):
     """Register a user and return auth headers."""
     from backend import services as svc
     svc.register_user_account(username, f"{username}@example.com", password, role)

@@ -579,6 +579,54 @@ def test_security_ai_error_requires_auth(client):
     assert resp.status_code == 401, f"Expected 401, got {resp.status_code}: {resp.text}"
 
 
+# ── /security/* is admin only (the body chooses user_id, ip and payload) ──
+
+
+@pytest.fixture
+def fresh_security_limit():
+    """Reset the shared rate-limit counters so these tests do not hit 429."""
+    from backend import routes
+    routes.limiter.reset()
+    yield
+    routes.limiter.reset()
+
+
+SECURITY_CALLS = [
+    ("/security/blocked-prompt", {"attack_type": "test", "payload": "test"}),
+    ("/security/ai-error", {"endpoint": "/ask", "error": "test error"}),
+]
+
+
+@pytest.mark.parametrize("role", ["viewer", "agent"])
+@pytest.mark.parametrize("path, body", SECURITY_CALLS)
+def test_security_endpoints_forbidden_for_non_admins(client, fresh_security_limit, role, path, body):
+    headers = register_and_login(client, username=f"u_{role}", role=role)
+    resp = client.post(path, json=body, headers=headers)
+    assert resp.status_code == 403, f"{role} on {path}: {resp.status_code} {resp.text}"
+
+
+@pytest.mark.parametrize("path, body", SECURITY_CALLS)
+def test_security_endpoints_allowed_for_admin_and_audited(client, fresh_security_limit, path, body):
+    import sqlite3
+
+    headers = register_and_login(client, username="boss", role="admin")
+    resp = client.post(path, json=body, headers=headers)
+    assert resp.status_code == 200, resp.text
+    with sqlite3.connect(str(DB_PATH)) as conn:
+        rows = conn.execute(
+            "SELECT details FROM audit_log WHERE action = 'security_alert_sent'"
+        ).fetchall()
+    assert len(rows) == 1
+    assert "test error" not in rows[0][0] and '"payload"' not in rows[0][0]
+
+
+def test_security_alert_size_is_capped(client, fresh_security_limit):
+    headers = register_and_login(client, username="boss", role="admin")
+    resp = client.post("/security/blocked-prompt",
+                       json={"attack_type": "x", "payload": "A" * 2001}, headers=headers)
+    assert resp.status_code == 422
+
+
 # ── M7.6: Rate limiting on /ask and /search ───────────────────────────────
 
 

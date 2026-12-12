@@ -18,6 +18,7 @@ Authenticated endpoints (require a valid Bearer token):
 Roles are enforced server-side via ``require_role``.
 """
 
+import json
 import os
 import re
 
@@ -438,19 +439,37 @@ def health():
 SECURITY_RATE_LIMIT = os.environ.get("DARPILOT_SECURITY_RATE_LIMIT", "10/minute")
 
 
+# These endpoints let an admin send a test alert to n8n by hand. The app
+# itself never calls them: the agent alerts through ``services`` directly.
+# Admin only, because the body chooses user_id, ip and payload: a viewer
+# could otherwise flood the alert channel or blame another user.
+
+
+def _audit_manual_alert(admin: dict, kind: str, label: str) -> None:
+    """Record who sent a manual alert (no payload: it may hold attack text)."""
+    try:
+        services.log_action(
+            user_id=admin["id"],
+            action="security_alert_sent",
+            table_name="security_alerts",
+            record_id=None,
+            details=json.dumps({"kind": kind, "label": label[:100]}, ensure_ascii=False),
+        )
+    except Exception:  # noqa: BLE001 - auditing must not break the request
+        pass
+
+
 @router.post("/security/blocked-prompt", response_model=dict)
 @limiter.limit(SECURITY_RATE_LIMIT)
 def report_blocked_prompt(
     request: Request,
     alert: BlockedPromptAlert,
-    current_user: dict = Depends(auth.get_current_user),
+    current_user: dict = Depends(auth.require_role("admin")),
 ):
-    """Receive blocked prompt report from agent and forward to n8n.
-
-    Requires authentication and rate limiting.
-    """
+    """Send a test blocked-prompt alert to n8n. Admin only, rate limited."""
     client_ip = alert.ip or (request.client.host if request.client else None)
     services.alert_blocked_prompt(alert.user_id, alert.attack_type, alert.payload, client_ip)
+    _audit_manual_alert(current_user, "blocked-prompt", alert.attack_type)
     return {"success": True, "message": "Alert forwarded to monitoring"}
 
 
@@ -459,11 +478,9 @@ def report_blocked_prompt(
 def report_ai_error(
     request: Request,
     alert: AIErrorAlert,
-    current_user: dict = Depends(auth.get_current_user),
+    current_user: dict = Depends(auth.require_role("admin")),
 ):
-    """Receive AI service error and forward to n8n error workflow.
-
-    Requires authentication and rate limiting.
-    """
+    """Send a test AI-error alert to the n8n error workflow. Admin only, rate limited."""
     services.alert_ai_service_error(alert.endpoint, alert.error)
+    _audit_manual_alert(current_user, "ai-error", alert.endpoint)
     return {"success": True, "message": "Error alert forwarded to monitoring"}
