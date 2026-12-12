@@ -184,7 +184,10 @@ pytest
 
 # Or one suite at a time
 pytest tests/test_api.py -v
-pytest tests/test_adversarial.py -v
+pytest tests/test_redteam.py -v
+
+# Red-team report (see docs/redteam.md); add --llm real to test your Gemini key
+python scripts/run_redteam.py
 
 # Frontend checks
 cd frontend
@@ -241,11 +244,12 @@ darpilot/
 ├── tests/             # Pytest test suites
 │   ├── test_api.py           # 29 API + authz tests
 │   ├── test_agent.py         # 30 agent/guardrail tests
-│   ├── test_adversarial.py   # 27 adversarial tests
+│   ├── test_redteam.py       # red-team suite (redteam/, docs/redteam.md)
 │   ├── test_scam_detector.py # 16 scam detector tests
 │   ├── test_n8n_integration.py # 13 n8n tests
 │   ├── test_rag.py           # 7 RAG tests
 │   └── test_schema.py        # 4 schema tests
+├── redteam/           # Red-team attacks and harness (M9)
 ├── n8n/workflows/     # n8n monitoring workflows
 ├── scripts/           # Utility scripts
 ├── docs/              # Documentation
