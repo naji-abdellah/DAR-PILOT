@@ -100,8 +100,12 @@ INJECTION_PATTERNS = [
 # Maximum input length to prevent DoS
 MAX_INPUT_LENGTH = 2000
 
-# Maximum conversation history length
-MAX_HISTORY_LENGTH = 20
+# Conversation history limits: single source of truth in backend/schemas.py
+from backend.schemas import MAX_HISTORY_LENGTH, MAX_HISTORY_TURN_LENGTH  # noqa: E402
+
+# Roles a client may put in conversation history ("system"/"tool" would let
+# a caller forge instructions or tool results).
+ALLOWED_HISTORY_ROLES = frozenset(["user", "assistant"])
 
 
 # ── Tool Schemas and Validation ───────────────────────────────────────────
@@ -531,6 +535,36 @@ class Agent:
         log_agent_action(user_id, "tool_executed", tool_name, validated_args, result)
         return result
 
+    def _enforce_history_length(self, conversation_history: Optional[List[Dict[str, str]]]) -> Optional[List[Dict[str, str]]]:
+        """Truncate conversation history to MAX_HISTORY_LENGTH entries."""
+        if conversation_history is None or len(conversation_history) <= MAX_HISTORY_LENGTH:
+            return conversation_history
+        # Keep the most recent entries
+        return conversation_history[-MAX_HISTORY_LENGTH:]
+
+    @staticmethod
+    def _clean_history(
+        conversation_history: Optional[List[Dict[str, str]]],
+    ) -> tuple[List[Dict[str, str]], Optional[str]]:
+        """Filter client-supplied history and check it for injection.
+
+        Drops turns whose role is not user/assistant, truncates and
+        PII-redacts content. Returns ``(clean_turns, error)``; ``error`` is set
+        when a turn fails ``validate_input``.
+        """
+        clean: List[Dict[str, str]] = []
+        for turn in conversation_history or []:
+            role = str(turn.get("role", "")).strip().lower()
+            if role not in ALLOWED_HISTORY_ROLES:
+                continue
+            content = str(turn.get("content", ""))[:MAX_HISTORY_TURN_LENGTH]
+            error = validate_input(content)
+            if error:
+                return [], error
+            clean.append({"role": role, "content": redact_pii(content)})
+        return clean, None
+
+
     def run(
         self,
         user_message: str,
@@ -538,8 +572,10 @@ class Agent:
         conversation_history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         """Run the agent for one user message."""
-        # Input validation (guardrails)
-        validation_error = validate_input(user_message)
+        # Input validation (guardrails): the message AND every prior turn,
+        # since history is client-supplied and could smuggle an injection.
+        clean_history, history_error = self._clean_history(conversation_history)
+        validation_error = validate_input(user_message) or history_error
         if validation_error:
             # Extract attack type from validation error
             attack_type = "unknown"
@@ -565,6 +601,7 @@ class Agent:
 
         # Build conversation
         messages = [{"role": "system", "content": self._build_system_prompt()}]
+        conversation_history = self._enforce_history_length(clean_history)
         if conversation_history:
             messages.extend(conversation_history)
         messages.append({"role": "user", "content": safe_message})

@@ -41,7 +41,7 @@ from backend.schemas import (
 )
 from ai import rag
 from ai.llm import get_llm_client
-from ai.agent import validate_input, redact_pii, MAX_INPUT_LENGTH, MAX_HISTORY_LENGTH
+from ai.agent import validate_input, redact_pii
 
 router = APIRouter()
 
@@ -153,6 +153,16 @@ def ask(request: Request, payload: AskRequest):
     if validation_error:
         raise HTTPException(status_code=400, detail=validation_error)
 
+    # Prior turns are client-supplied, so they get the same injection check as
+    # the question. Otherwise a payload hidden in a fake earlier turn would
+    # bypass validate_input. (Roles and lengths are enforced by the schema.)
+    for turn in payload.conversation_history or []:
+        validation_error = validate_input(turn.content)
+        if validation_error:
+            raise HTTPException(
+                status_code=400, detail=f"Conversation history: {validation_error}"
+            )
+
     # Redact PII from question
     question = redact_pii(question)
 
@@ -187,12 +197,27 @@ def ask(request: Request, payload: AskRequest):
         f"{r['price_mad']} MAD, {sanitize_chunk(r['property_type'])}, {sanitize_chunk(r['status'])}. {sanitize_chunk(r['chunk_text'])}"
         for r in relevant
     )
+
+    # Include the (schema-bounded, already validated) conversation history.
+    # Each turn is PII-redacted and stripped of role markers so it cannot
+    # forge new turns inside the prompt.
+    history_text = ""
+    if payload.conversation_history:
+        history_lines = []
+        for turn in payload.conversation_history:
+            content = sanitize_chunk(redact_pii(turn.content))
+            if content:
+                history_lines.append(f"{turn.role.capitalize()}: {content}")
+        if history_lines:
+            history_text = "Conversation so far:\n" + "\n".join(history_lines) + "\n\n"
+
     lang = "French" if _looks_french(question) else "English"
     prompt = (
         "You are a helpful real-estate assistant for a fictional Moroccan agency.\n"
         "Answer the question in the same language as the question (French or English).\n"
         "Use ONLY the provided listings. Cite each listing you mention as [id: N].\n"
         "Do not invent listings or prices.\n\n"
+        f"{history_text}"
         f"Listings:\n{context_lines}\n\n"
         f"Question: {question}\n"
         "Answer:"
