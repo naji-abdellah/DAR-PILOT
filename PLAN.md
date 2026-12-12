@@ -111,8 +111,8 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 ## M9: Honest red-team suite
 **Demo:** held-out test set, stored-listing payloads, run against real model, documented baseline.
 - [x] **M9.1** Rewrite adversarial tests: payloads delivered via stored listing text (RAG path), not direct user input.
-- [ ] **M9.2** Create held-out test set (unseen by developer) for honest evaluation.
-- [ ] **M9.3** Run suite against real LLM (Gemini/OpenRouter) and document results.
+- [x] **M9.2** Create held-out test set (unseen by developer) for honest evaluation.
+- [x] **M9.3** Run suite against real LLM (Gemini/OpenRouter) and document results.
 - [x] **M9.4** Fix `safe_response` evaluator: actually evaluate response safety, not always return True.
 - [x] **M9.5** Make baseline reproducible: script that runs against FakeLLMClient without guardrails.
 
