@@ -103,6 +103,31 @@ def test_alert_ai_service_error_calls_webhook(mock_post, client):
 
 
 @patch("backend.services.requests.post")
+def test_llm_provider_failure_reaches_the_ai_error_webhook(mock_post, client, monkeypatch):
+    """M11.2: a failing provider in ResilientLLMClient calls the n8n error workflow."""
+    from ai import llm
+
+    class Broken(llm.LLMClient):
+        name = "gemini"
+
+        def generate(self, prompt):
+            raise RuntimeError("Gemini rate limited (429)")
+
+    mock_post.return_value = MagicMock(status_code=200)
+    monkeypatch.setattr(llm, "_last_alert", {})
+    monkeypatch.setattr(llm, "_dispatch", lambda target, *args: target(*args))
+    client_llm = llm.ResilientLLMClient(providers=[Broken(), llm.FakeLLMClient()])
+    client_llm.generate("Question: villa?")
+    assert client_llm.last_provider == "offline-demo"
+    mock_post.assert_called_once()
+    args, kwargs = mock_post.call_args
+    assert args[0].endswith("/ai-service/error")
+    assert kwargs["json"]["endpoint"] == "llm/gemini"
+    assert kwargs["json"]["error"] == "RuntimeError: Gemini rate limited (429)"
+    assert "Question" not in str(kwargs["json"])  # the prompt is never sent
+
+
+@patch("backend.services.requests.post")
 def test_alert_ai_service_error_handles_failure(mock_post, client):
     """Test that alert_ai_service_error handles network failures gracefully."""
     mock_post.side_effect = Exception("Connection refused")

@@ -210,7 +210,7 @@ npm run build
 | **LLM Resilience** | Exponential backoff + Gemini→OpenRouter→Fake fallback |
 | **Secret Scanning** | Gitleaks pre-commit + CI |
 | **SAST** | Bandit, Semgrep, pip-audit, npm audit in CI |
-| **Monitoring** | n8n alerts for blocked prompts and failed logins; the AI-error alert is manual for now (M11.2) |
+| **Monitoring** | n8n alerts for blocked prompts, failed logins and LLM provider failures (at most one per provider every 10 minutes) |
 
 ---
 
@@ -291,7 +291,7 @@ darpilot/
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
 | **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
-| **M11** Agent gaps | Partial | History limit, quoted tool results and visit approval flow done; alerts open |
+| **M11** Agent gaps | Partial | History limit, quoted tool results, visit approval flow and automatic AI-error alert done; n8n counter reset open |
 
 ---
 
