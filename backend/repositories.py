@@ -62,6 +62,17 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
         cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
         return _row_to_dict(cursor.fetchone())
 
+
+def get_user_ids_by_role(role: str) -> List[int]:
+    """Return the ids of all users with ``role``, oldest first."""
+    if role not in VALID_ROLES:
+        raise ValueError(f"Invalid role: {role!r}. Must be one of: {VALID_ROLES}")
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT id FROM users WHERE role = ? ORDER BY id", (role,)
+        ).fetchall()
+    return [row[0] for row in rows]
+
 def create_listing(
     title: str,
     description: str,
