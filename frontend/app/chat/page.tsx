@@ -17,7 +17,11 @@ interface Message {
   blocked?: boolean;
   /** True for local notices (errors), which are never sent to the server. */
   notice?: boolean;
+  /** Which LLM produced this answer. */
+  provider?: string | null;
 }
+
+const OFFLINE = "offline-demo";
 
 /**
  * Build the history to send with the next message.
@@ -65,7 +69,13 @@ export default function ChatPage() {
       const res = await api.chat({ message: text, conversation_history: history }, token);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: res.answer, tools: res.tools_used, blocked: res.blocked },
+        {
+          role: "assistant",
+          content: res.answer,
+          tools: res.tools_used,
+          blocked: res.blocked,
+          provider: res.provider,
+        },
       ]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -113,6 +123,17 @@ export default function ChatPage() {
         </p>
       </div>
 
+      {messages.some((m) => m.provider === OFFLINE) && (
+        <div
+          role="status"
+          className="mb-3 p-3 rounded text-sm bg-amber-50 text-amber-900 border border-amber-200"
+        >
+          <strong>Offline demo mode:</strong> no LLM provider answered, so the assistant
+          cannot search listings or use tools. Set a <code>GEMINI_API_KEY</code> in{" "}
+          <code>.env</code> and run <code>python scripts/check_llm.py</code> to test it.
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto space-y-4 border rounded-xl p-4" aria-live="polite">
         {messages.length === 0 && (
           <p className="text-sm text-muted-foreground">No messages yet.</p>
@@ -148,6 +169,9 @@ export default function ChatPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {m.provider && (
+                <div className="mt-1 text-[10px] font-mono opacity-60">via {m.provider}</div>
               )}
             </div>
           </div>

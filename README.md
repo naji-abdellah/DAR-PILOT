@@ -115,7 +115,13 @@ Edit `.env` and set at least `DARPILOT_SECRET_KEY` (the app refuses to start wit
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-LLM keys (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`) are optional; without them the app uses an offline fake client. `.env` is never committed.
+LLM keys (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`) are optional; without a working one the app runs in **offline demo mode** (template answers, no search or tools), and the chat shows a banner saying so. A free Gemini key comes from https://aistudio.google.com/apikey. Check which providers work with:
+
+```bash
+python scripts/check_llm.py
+```
+
+Model IDs change often, so they are configurable (`GEMINI_MODEL`, `OPENROUTER_MODEL`); the defaults are aliases that follow the current model. `.env` is never committed.
 
 ### 3. Create accounts, then generate data
 

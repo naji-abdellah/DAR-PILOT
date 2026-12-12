@@ -202,6 +202,7 @@ def ask(request: Request, payload: AskRequest):
                        else "I couldn't find any listings matching your search."),
             "sources": [],
             "refused": True,
+            "provider": None,  # refused before any LLM call
         }
 
     client = get_llm_client()
@@ -248,21 +249,18 @@ def ask(request: Request, payload: AskRequest):
         f"Question: {question}\n"
         "Answer:"
     )
-    try:
-        answer = client.generate(prompt)
-    except Exception:
-        # Graceful degradation: live provider unavailable (bad key, rate limit,
-        # network). Fall back to the offline fake client so the demo keeps
-        # working. M4 adds proper retry/backoff + OpenRouter fallback.
-        from ai.llm import FakeLLMClient
-
-        answer = FakeLLMClient().generate(prompt)
+    # ResilientLLMClient retries, falls back through the providers (logging
+    # each failure) and ends with the offline fake client, so it does not
+    # raise. It records which provider answered.
+    answer = client.generate(prompt)
+    provider = getattr(client, "last_provider", None) or getattr(client, "name", None)
 
     return {
         "answer": answer,
         "sources": [{"id": r["listing_id"], "title": r["title"], "score": round(r["score"], 3)}
                     for r in relevant],
         "refused": False,
+        "provider": provider,
     }
 
 
@@ -422,6 +420,9 @@ def agent_chat(
             for c in result["tool_calls"]
         ],
         "iterations": result["iterations"],
+        # Which LLM answered ("gemini", "openrouter", "offline-demo"), or
+        # None when the guardrails blocked the message before any LLM call.
+        "provider": result.get("provider"),
     }
 
 

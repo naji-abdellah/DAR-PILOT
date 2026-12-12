@@ -12,6 +12,7 @@ exponential backoff on 429/503 and falls back through the provider chain.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 import random
@@ -19,9 +20,21 @@ from typing import List, Optional
 
 import requests
 
+logger = logging.getLogger("darpilot.llm")
+
+# Model names come from the environment because provider model IDs change
+# often. Defaults are moving aliases that follow the current model:
+# - Gemini: "gemini-flash-latest" (Google's alias for the current Flash model)
+# - OpenRouter: "openrouter/free" (routes to a currently available free model)
+DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+
 
 class LLMClient:
     """Interface: generate an answer from a prompt."""
+
+    #: Short provider name, reported to users and logs (never a secret).
+    name: str = "unknown"
 
     def generate(self, prompt: str) -> str:
         raise NotImplementedError
@@ -32,11 +45,16 @@ class LLMClient:
 class FakeLLMClient(LLMClient):
     """Template-based answer generator.
 
+    Used when no live provider is configured or all of them fail ("offline
+    demo" mode). It never calls tools, so the agent cannot search with it.
+
     Expects a prompt that contains a ``Listings:`` section (one line per
     retrieved chunk, prefixed with ``- [id: N]``) and a ``Question:`` line.
     Composes an answer citing the relevant listing IDs, in the question's
     language, or refuses when no listings are provided.
     """
+
+    name = "offline-demo"
 
     def generate(self, prompt: str) -> str:
         listings = self._parse_listings(prompt)
@@ -137,18 +155,21 @@ class BaseLiveLLMClient(LLMClient):
 # ── Gemini client (real API) ───────────────────────────────────────────────
 
 class GeminiLLMClient(BaseLiveLLMClient):
-    """Calls the Gemini 1.5 Flash REST API (free tier).
+    """Calls the Gemini REST API (free tier). Model: ``GEMINI_MODEL``.
 
     Uses ``x-goog-api-key`` header instead of query parameter to avoid
     leaking the API key in logs/URLs.
     """
 
+    name = "gemini"
+
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "gemini-1.5-flash",
+        model: Optional[str] = None,
         timeout: int = 30,
     ):
+        model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
         super().__init__(api_key, model, timeout)
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.url = (
@@ -179,14 +200,17 @@ class GeminiLLMClient(BaseLiveLLMClient):
 # ── OpenRouter client (backup) ─────────────────────────────────────────────
 
 class OpenRouterLLMClient(BaseLiveLLMClient):
-    """Calls OpenRouter API (free models as backup)."""
+    """Calls OpenRouter (free models as backup). Model: ``OPENROUTER_MODEL``."""
+
+    name = "openrouter"
 
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "meta-llama/llama-3.2-3b-instruct:free",
+        model: Optional[str] = None,
         timeout: int = 30,
     ):
+        model = model or os.environ.get("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL
         super().__init__(api_key, model, timeout)
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY", "")
         self.url = "https://openrouter.ai/api/v1/chat/completions"
@@ -223,8 +247,13 @@ class OpenRouterLLMClient(BaseLiveLLMClient):
 class ResilientLLMClient(LLMClient):
     """Wraps multiple providers with retry/backoff and fallback chain."""
 
+    name = "resilient"
+
     def __init__(self, providers: Optional[List[LLMClient]] = None):
         self.providers = providers or self._default_providers()
+        #: Name of the provider that produced the last answer, e.g. "gemini"
+        #: or "offline-demo". Lets the API and UI say who actually answered.
+        self.last_provider: Optional[str] = None
 
     def _default_providers(self) -> List[LLMClient]:
         providers: List[LLMClient] = []
@@ -237,28 +266,29 @@ class ResilientLLMClient(LLMClient):
         return providers
 
     def generate(self, prompt: str) -> str:
-        last_exception = None
-        for provider in self.providers:
+        """Try each provider in order; the first answer wins.
+
+        Each provider already retried 429/503 with backoff. Any failure moves
+        on to the next provider, and is logged: a silent fallback would hide
+        a broken key or a retired model behind the offline fake client.
+        """
+        for provider in self.providers[:-1]:
             try:
-                return provider.generate(prompt)
-            except Exception as exc:
-                last_exception = exc
-                # Check if it's a retryable error (429 or 503)
-                error_str = str(exc)
-                is_retryable = "429" in error_str or "503" in error_str
-                # For 404 (invalid key/model) and other client errors, fall through
-                is_client_error = "40" in error_str and "429" not in error_str
-                # Fake client never fails, but if it does, don't retry
-                is_fake = isinstance(provider, FakeLLMClient)
-                
-                if is_retryable and not is_fake:
-                    # Retryable error but we already retried in the provider
-                    # Fall through to next provider
-                    continue
-                # For all other errors (including 404), fall through to next provider
+                answer = provider.generate(prompt)
+            except Exception as exc:  # noqa: BLE001 - any provider error falls through
+                logger.warning(
+                    "LLM provider %s failed (%s: %s); trying the next one",
+                    getattr(provider, "name", type(provider).__name__),
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
                 continue
-        # If all live providers failed, the fake client is the last in the chain
-        return self.providers[-1].generate(prompt)
+            self.last_provider = getattr(provider, "name", type(provider).__name__)
+            return answer
+        # Last in the chain: the offline fake client, which does not fail.
+        last = self.providers[-1]
+        self.last_provider = getattr(last, "name", type(last).__name__)
+        return last.generate(prompt)
 
 
 # ── Factory ────────────────────────────────────────────────────────────────

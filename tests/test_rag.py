@@ -112,7 +112,10 @@ def test_ask_refuses_unrelated_question(client):
     assert "couldn't find" in body["answer"] or "trouv" in body["answer"]
 
 
-def test_ask_answers_relevant_question(client):
+def test_ask_answers_relevant_question(client, monkeypatch):
+    # No provider keys in tests: the answer comes from the offline client.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     villa_id = _seed()
     resp = client.post("/ask", json={"question": "villa with pool in Marrakech"})
     assert resp.status_code == 200
@@ -121,6 +124,7 @@ def test_ask_answers_relevant_question(client):
     assert len(body["sources"]) >= 1
     assert body["sources"][0]["id"] == villa_id
     assert f"[id: {villa_id}]" in body["answer"]
+    assert body["provider"] == "offline-demo"
 
 
 # ── M7.8: conversation history on /ask is bounded and validated ──────────
