@@ -124,7 +124,7 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 - [x] **M10.4** Fix `docs/risk-register.md`: treatment counts must match list.
 - [x] **M10.5** Fix `docs/eval.md`: consistent counts.
 - [ ] **M10.6** Update README: remove 🚧, add real screenshots or remove placeholder references.
-- [ ] **M10.7** Fix audit log claims: document actual behavior (stores args, truncates to 100 chars, includes PII).
+- [x] **M10.7** Fix audit log claims: document actual behavior (stores args, truncates to 100 chars, includes PII).
 
 ## M11: Fix remaining agent/guardrail gaps
 **Demo:** approval flow works; n8n error workflow triggered automatically; conversation history bounded.

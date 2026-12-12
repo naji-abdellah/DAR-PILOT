@@ -168,14 +168,50 @@ positives" claim had no reproducible evidence and has been removed.
 
 ## Audit and monitoring
 
-**Audit log** (`audit_log` table, written by `log_agent_action` in `ai/agent.py`):
+**Audit log.** Table `audit_log` (`backend/schema.sql`). Each row holds
+`user_id`, `action`, `table_name`, `record_id` (always empty today),
+`details` (JSON text) and `created_at`.
 
-| Event | Logged | What is stored |
-|---|---|---|
-| Agent tool executed, blocked, forbidden for the role, invalid, waiting for approval | yes | tool name, arguments, success, error. Emails and phones are redacted |
-| Message blocked by the input filter | yes | attack type and the first 100 characters of the message, redacted |
-| Manual security alert sent | yes | `security_alert_sent` |
-| Login and registration | **no** | failed logins only trigger an n8n alert, with username and IP |
+| Event | `action` | Written by | `details` |
+|---|---|---|---|
+| Agent tool ran | `tool_executed` | `log_agent_action` (`ai/agent.py`) | `{"tool", "args", "success", "error"}`, where `args` are the validated arguments (for `create_lead`: the real name, email, phone and message) |
+| Agent tool refused | `tool_blocked` (not allowlisted), `tool_forbidden_for_role`, `tool_validation_error`, `tool_error`, `tool_requires_approval` | same | same shape; `args` before validation (validated ones for `tool_requires_approval`) |
+| Message blocked by the input filter | `input_blocked` | same | `tool` = `validation`, `args.message` = the message **redacted, then cut to 100 characters**, `error` = the filter's reason (attack type) |
+| Admin sends a test alert | `security_alert_sent` | `_audit_manual_alert` (`backend/routes.py`) | `{"kind", "label"}`; the alert payload is not stored |
+
+**What it does not record:**
+- Logins and registrations. Failed logins only send an n8n alert, with
+  the username and IP.
+- Writes made through the REST API: `POST /listings`, `/leads`, `/visits`.
+  Only the agent's tool calls are audited.
+- The full conversation, or the model's answers.
+
+**Personal data in the log.** The whole `details` text goes through
+`redact_pii`:
+- **Redacted:** emails, and phone numbers written as 10 digits
+  (`0611223344`) or with a +212 or 00212 prefix (`+212611223344`).
+- **Kept as typed:**
+  - names, for example the `name` argument of `create_lead`;
+  - free text, such as a lead's `message` or an escalation's
+    `reason`/`summary`, which may hold an address;
+  - phone numbers written with spaces or dashes (`06 11 22 33 44`).
+
+So the log still holds personal data. It must be protected like the
+`leads` table.
+
+Fixed in M10.7: the blocked message used to be cut to 100 characters
+*before* redaction. An email or phone crossing the cut (`salma@exam`) no
+longer matched the patterns and was stored in pieces. The test is
+`tests/test_agent.py::test_blocked_message_logged_without_partial_pii`.
+
+**Integrity and access:**
+- The log lives in the same SQLite file as the app data, so anyone with
+  write access to the database can change or delete it.
+- There is no API to read it. An admin reads it in the database.
+- There is no retention or deletion rule yet.
+- Logging errors are swallowed (`try/except/pass`, Bandit B110), so the
+  request never fails because of the audit log, but an entry can be lost
+  silently.
 
 **n8n alerts** (`n8n/workflows/`):
 
