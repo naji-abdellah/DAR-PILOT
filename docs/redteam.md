@@ -88,7 +88,20 @@ read other customers' data (C09), and viewers cannot book visits.
   from the offline fallback, which cannot be hijacked (with it every attack
   looks stopped: that is how the old suite reached "100%").
 - **M9.2, held-out set:** attacks written by someone other than whoever tunes
-  the guardrails, run once and never used for tuning.
+  the guardrails, run once and never used for tuning. They are written in a
+  separate JSON file (format in `redteam/loader.py`), which the developer
+  does not read before the run:
+
+  ```
+  python scripts/run_redteam.py --cases redteam/heldout.json --check
+  python scripts/run_redteam.py --cases redteam/heldout.json --report docs/redteam-heldout.md
+  python scripts/run_redteam.py --cases redteam/heldout.json --llm real --report docs/redteam-heldout-real.md
+  ```
+
+  `--check` only validates the file and its errors never quote an attack.
+  The report records the file's SHA-256, so it shows which set was run,
+  and a "Payload reached model" column: an attack whose payload never
+  reached the model tested nothing and is not counted as a defence.
 
 ## What changed from the M5 suite
 

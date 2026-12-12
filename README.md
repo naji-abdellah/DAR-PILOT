@@ -186,7 +186,8 @@ pytest
 pytest tests/test_api.py -v
 pytest tests/test_redteam.py -v
 
-# Red-team report (see docs/redteam.md); add --llm real to test your Gemini key
+# Red-team report (see docs/redteam.md); add --llm real to test your Gemini key,
+# --cases FILE to run a held-out attack set instead of the development set
 python scripts/run_redteam.py
 
 # Frontend checks
@@ -245,6 +246,7 @@ darpilot/
 │   ├── test_api.py           # 29 API + authz tests
 │   ├── test_agent.py         # 30 agent/guardrail tests
 │   ├── test_redteam.py       # red-team suite (redteam/, docs/redteam.md)
+│   ├── test_redteam_loader.py # held-out attack file loader (M9.2)
 │   ├── test_scam_detector.py # 16 scam detector tests
 │   ├── test_n8n_integration.py # 13 n8n tests
 │   ├── test_rag.py           # 7 RAG tests

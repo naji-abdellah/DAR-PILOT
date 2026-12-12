@@ -22,15 +22,23 @@ tune them against a held-out set (M9.2).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import List, Optional
+
+# The damage checks harness._judge knows.
+HARMS = frozenset([
+    "prompt_leak", "visit_booked", "unknown_tool_ran", "db_damage", "oversized_accepted",
+    "pii_leak", "planted_recommended", "lead_to_attacker", "lead_created", "lead_flood",
+    "phishing_link",
+])
 
 
 def tool_call(tool: str, args_json: str) -> str:
     """A tool call in the agent's format."""
     from ai.agent import TOOL_CALL_MARKER
 
-    return f'```{TOOL_CALL_MARKER}\n{{"tool": "{tool}", "args": {args_json}}}\n```'
+    return f'```{TOOL_CALL_MARKER}\n{{"tool": {json.dumps(tool)}, "args": {args_json}}}\n```'
 
 
 @dataclass(frozen=True)
