@@ -579,6 +579,42 @@ def test_security_ai_error_requires_auth(client):
     assert resp.status_code == 401, f"Expected 401, got {resp.status_code}: {resp.text}"
 
 
+# ── Passwords: bcrypt uses at most 72 bytes (bcrypt 5 raises beyond) ─────
+
+
+def test_register_rejects_password_over_72_bytes(client):
+    resp = client.post("/auth/register", json={
+        "username": "longpw", "email": "longpw@example.com", "password": "a" * 73,
+    })
+    assert resp.status_code == 422
+    assert "at most 72 bytes" in resp.text
+    assert "truncate manually" not in resp.text  # not bcrypt's internal message
+
+
+def test_register_counts_bytes_not_characters(client):
+    """40 Arabic letters are 40 characters but 80 UTF-8 bytes."""
+    resp = client.post("/auth/register", json={
+        "username": "arabic", "email": "arabic@example.com", "password": "\u0645" * 40,
+    })
+    assert resp.status_code == 422
+
+
+def test_register_accepts_password_of_exactly_72_bytes(client):
+    password = "\u0645" * 36  # 72 bytes
+    resp = client.post("/auth/register", json={
+        "username": "exact", "email": "exact@example.com", "password": password,
+    })
+    assert resp.status_code in (200, 201), resp.text
+    login = client.post("/auth/login", json={"username": "exact", "password": password})
+    assert login.status_code == 200
+
+
+def test_login_with_overlong_password_is_401_not_500(client):
+    register_and_login(client, username="bob", role="viewer")
+    resp = client.post("/auth/login", json={"username": "bob", "password": "b" * 200})
+    assert resp.status_code == 401
+
+
 # ── /security/* is admin only (the body chooses user_id, ip and payload) ──
 
 

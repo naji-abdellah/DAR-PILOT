@@ -6,6 +6,8 @@ and includes API routes.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -16,9 +18,17 @@ from backend.database import init_db
 from backend.routes import router as routes_app, limiter
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Runs once at startup (before ``yield``) and at shutdown (after)."""
+    init_db()
+    yield
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     app = FastAPI(
+        lifespan=lifespan,
         title="DarPilot",
         description="Secure-by-design AI real-estate assistant (synthetic data).",
         version="0.1.0",
@@ -61,10 +71,6 @@ def create_app() -> FastAPI:
 
     # Include API routes
     app.include_router(routes_app)
-
-    @app.on_event("startup")
-    async def startup():
-        init_db()
 
     return app
 

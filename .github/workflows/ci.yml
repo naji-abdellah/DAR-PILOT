@@ -28,8 +28,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # One resolver run, so tools cannot silently upgrade app deps.
-          # Semgrep is NOT installed here: it pulls in a newer Starlette that
-          # breaks FastAPI. It runs isolated via pipx in its own step.
+          # Semgrep is NOT installed here: it brings its own versions of web
+          # packages (it once broke FastAPI). It runs isolated via pipx.
           pip install -r backend/requirements.txt bandit pip-audit
           pip check
 
@@ -78,10 +78,12 @@ jobs:
           name: semgrep-report
           path: semgrep-report.json
 
-      - name: Run pip-audit (Dependency scanning)
+      # Fails the build when a pinned package (or one it pulls in) has a known
+      # vulnerability. A new advisory can turn CI red without a code change:
+      # that is the point; fix it by upgrading the package.
+      - name: Run pip-audit (dependency scanning, fails on known vulns)
         if: success() || failure()
-        run: pip-audit -r backend/requirements.txt --format=json --output=pip-audit-report.json || true
-        continue-on-error: true
+        run: pip-audit -r backend/requirements.txt --format=json --output=pip-audit-report.json
 
       - name: Upload pip-audit report
         if: always()
@@ -131,9 +133,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run npm audit
-        run: npm audit --audit-level=high --json > npm-audit-report.json || true
-        continue-on-error: true
+      # Fails the build on high or critical advisories (the JSON report lists all).
+      - name: Run npm audit (fails on high+)
+        run: npm audit --audit-level=high --json > npm-audit-report.json
 
       - name: Upload npm audit report
         if: always()
@@ -143,9 +145,11 @@ jobs:
           path: frontend/npm-audit-report.json
 
       - name: Run ESLint
+        if: success() || failure()
         run: npm run lint
 
       - name: Build Next.js app
+        if: success() || failure()
         run: npm run build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000
