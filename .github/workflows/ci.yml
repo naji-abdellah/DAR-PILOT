@@ -27,8 +27,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-          pip install pytest pytest-cov bandit semgrep pip-audit
+          # One resolver run, so tools cannot silently upgrade app deps.
+          # Semgrep is NOT installed here: it pulls in a newer Starlette that
+          # breaks FastAPI. It runs isolated via pipx in its own step.
+          pip install -r backend/requirements.txt bandit pip-audit
+          pip check
 
       - name: Run pytest with coverage
         run: |
@@ -59,7 +62,7 @@ jobs:
 
       - name: Run Semgrep (SAST)
         if: success() || failure()
-        run: semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
+        run: pipx run semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
         continue-on-error: true
 
       - name: Upload Semgrep report
