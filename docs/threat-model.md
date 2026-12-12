@@ -50,7 +50,7 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
 | # | Threat | STRIDE Category | Status | Mitigation Implemented |
 |---|--------|-----------------|--------|------------------------|
 | 1 | **Prompt Injection in Listings (Indirect RAG Injection)** | **Tampering** | **MITIGATED** | • Input validation with 30+ regex patterns (M5)<br>• PII redaction before LLM call (M4)<br>• Template-based FakeLLMClient for tests (M3)<br>• Explicit guardrails blocking instruction overrides, roleplay, pattern injection |
-| 2 | **System Prompt & Tool Schema Leakage** | **Information Disclosure** | **MITIGATED** | • Injection detection patterns for prompt echo/leak attempts (M5)<br>• System prompt not included in user-visible context<br>• FakeLLMClient refuses system prompt requests (M3)<br>• Adversarial tests verify 100% block rate (M5) |
+| 2 | **System Prompt & Tool Schema Leakage** | **Information Disclosure** | **MITIGATED** | • Injection detection patterns for prompt echo/leak attempts (M5)<br>• System prompt not included in user-visible context<br>• FakeLLMClient refuses system prompt requests (M3)<br>• Red team (M9): the prompt still leaks when the model is hijacked (C02, C03, L02, L08, H05); no output check yet |
 | 3 | **SQL Injection via Legacy Queries** | **Tampering** | **MITIGATED** | • 100% parameterized queries (`?` placeholders) — no string interpolation (M1)<br>• Pydantic validation on all endpoints (M1)<br>• Database CHECK constraints (M1)<br>• Tests confirm payloads stored literally, never executed (M1) |
 | 4 | **Unauthorized Cross-Agent Lead Access (IDOR)** | **Information Disclosure** | **MITIGATED** | • Server-side RBAC on every endpoint (M2)<br>• `require_role` and `get_current_user` dependencies (M2)<br>• `get_lead_for_user` service checks listing ownership (M2)<br>• Authorization tests: viewer→403, agent→own only, admin→all (M2) |
 | 5 | **Role Escalation (Viewer to Agent/Admin)** | **Elevation of Privilege** | **MITIGATED** | • JWT with `role` claim, short-lived (30 min), HS256 (M2)<br>• Server-side role checks on every mutating endpoint (M2)<br>• Invalid/expired token → 401 (M2)<br>• Regression tests: removing permission check breaks tests (M2) |
@@ -86,7 +86,7 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
 | **M2** | Bcrypt + JWT auth, RBAC (admin/agent/viewer), CORS, security headers, authz tests |
 | **M3** | RAG with citation, refusal on low score, FakeLLMClient, eval suite (94% hit rate) |
 | **M4** | Agent with 4 tools, guardrails (allowlist, iteration cap, arg validation, human approval, PII redaction), audit logging, versioned prompts |
-| **M5** | 27 adversarial tests (OWASP LLM Top 10), 100% defense rate, n8n alerting, scam detector (rules + ML) |
+| **M5** | First adversarial suite (its 100% figure was not valid; replaced by the M9 red team, see redteam.md), n8n alerting, scam detector (rules + ML) |
 
 ---
 
@@ -102,7 +102,7 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
 ## Verification Evidence
 
 - **122 automated tests pass** (pytest + CI)
-- **Adversarial suite**: 27/27 attacks blocked (100% defense rate)
+- **Red team (M9)**: 9/17 development and 5/10 held-out attacks stopped with a fully hijacked model; 16/17 and 9/10 with the real Gemini model (see redteam.md)
 - **Authorization tests**: All RBAC scenarios verified
 - **SQLi tests**: All injection payloads stored literally
 - **Gitleaks**: Pre-commit + CI secret scanning

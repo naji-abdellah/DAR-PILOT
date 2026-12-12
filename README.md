@@ -6,7 +6,7 @@ DarPilot is a **secure-by-design AI assistant** for a fictional Moroccan real-es
 
 - **Threat Modeling**: Systematic STRIDE evaluation of LLM & web application risks.
 - **Authorization & Access Control**: Server-enforced role-based access control (RBAC).
-- **Adversarial Robustness**: Red-teaming with prompt injection benchmark suites (100% defense rate).
+- **Adversarial Robustness**: Red-teaming through the real API, judged by effects, with a worst-case hijacked model, a no-guardrails baseline and a held-out set ([results](docs/redteam.md)).
 - **Guardrails & Auditing**: Strict tool argument validation, iteration caps, and detailed action audit logging.
 - **Automated CI Security**: Automated secret scanning (Gitleaks), static analysis (Semgrep/Bandit), and dependency auditing.
 
@@ -202,7 +202,7 @@ npm run build
 
 | Feature | Implementation |
 |---------|----------------|
-| **Prompt Injection Defense** | 30+ regex patterns, 100% adversarial defense rate (27/27) |
+| **Prompt Injection Defense** | Server-side controls (roles, tool allowlist, human approval, lead contact rule) plus a regex input filter; red team: 9/17 development and 5/10 held-out attacks stopped with a fully hijacked model; 16/17 and 9/10 with the real Gemini model |
 | **SQL Injection Prevention** | 100% parameterized queries, Pydantic validation |
 | **RBAC** | Admin/Agent/Viewer enforced server-side |
 | **PII Protection** | Phone/email redacted before LLM calls |
@@ -300,7 +300,7 @@ darpilot/
 | **M2** Auth & Roles | ✅ | JWT, RBAC, Next.js pages, 29 tests |
 | **M3** RAG | ✅ | Search + ask, 94% hit rate, 7 tests |
 | **M4** Agent & Guardrails | ✅ | 4 tools, PII redaction, audit log, 30 tests |
-| **M5** Red Teaming | ✅ | 27 attacks (100% blocked), n8n, scam detector |
+| **M5** Red Teaming | ✅ | First attack suite (its 100% figure was not valid; replaced in M9), n8n, scam detector |
 | **M6** CI & Polish | 🚧 | GitHub Actions, docs, README |
 
 ---
@@ -309,7 +309,7 @@ darpilot/
 
 - [Threat Model](docs/threat-model.md) — STRIDE analysis, 14 threats, mitigations
 - [Risk Register](docs/risk-register.md) — 15 risks scored, treatment plan
-- [Security Report](docs/security-report.md) — Before/after adversarial results
+- [Security Report](docs/security-report.md) — Red-team results, scans, audit, open risks
 - [Compliance Note](docs/compliance.md) — Morocco Law 09-08 & ISO 27001 mapping
 - [Evaluation](docs/eval.md) — RAG hit rate methodology & results
 - [Journal](docs/journal.md) — Learning progress & security insights

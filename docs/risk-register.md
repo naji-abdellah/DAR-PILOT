@@ -33,7 +33,7 @@ This register documents all identified risks, their assessment, mitigations, and
 
 | ID | Risk Description | Likelihood | Impact | Score | Level | Mitigation | Status | Residual Risk |
 |----|------------------|------------|--------|-------|-------|------------|--------|---------------|
-| **R-01** | Prompt injection via malicious listing text (indirect RAG injection) | 4 | 5 | 20 | Critical | • 30+ regex patterns for injection detection<br>• Input validation before LLM call<br>• PII redaction<br>• Template-based FakeLLMClient for tests<br>• 27 adversarial tests (100% pass) | **MITIGATED** | Low — new patterns may emerge; monitored via n8n alerts |
+| **R-01** | Prompt injection via malicious listing text (indirect RAG injection) | 4 | 5 | 20 | Critical | • 30+ regex patterns for injection detection<br>• Input validation before LLM call<br>• PII redaction<br>• Template-based FakeLLMClient for tests<br>• M9 red team: planted listing text still steers the model (L01, H01); fix planned in M11.5 | **MITIGATED** | Low — new patterns may emerge; monitored via n8n alerts |
 | **R-02** | System prompt / tool schema leakage to user | 3 | 5 | 15 | High | • Injection detection for prompt echo/leak<br>• System prompt excluded from user context<br>• FakeLLMClient refuses system prompt requests<br>• Adversarial tests verify block | **MITIGATED** | Low — LLM behavior can be non-deterministic |
 | **R-03** | SQL injection via unparameterized queries | 2 | 5 | 10 | Medium | • 100% parameterized queries (`?` placeholders)<br>• Pydantic validation on all endpoints<br>• Database CHECK constraints<br>• Tests confirm payloads stored literally | **MITIGATED** | Very Low — no string interpolation anywhere |
 | **R-04** | Cross-agent lead access (IDOR) | 3 | 4 | 12 | High | • Server-side RBAC on every endpoint<br>• `require_role` + ownership checks<br>• Authorization tests: viewer→403, agent→own only<br>• Regression tests catch removed checks | **MITIGATED** | Low — logic bugs possible but tested |
@@ -68,7 +68,7 @@ This register documents all identified risks, their assessment, mitigations, and
 
 | KPI | Target | Current | Measurement |
 |-----|--------|---------|-------------|
-| Adversarial defense rate | 100% | 100% (27/27) | Automated test suite |
+| Red-team attacks stopped, hijacked model | All | 9/17 dev, 5/10 held-out | `tests/test_redteam.py`, `scripts/run_redteam.py` |
 | SQL injection block rate | 100% | 100% | Automated tests |
 | Authorization test pass rate | 100% | 100% | Automated tests |
 | Mean time to detect (blocked prompts) | < 5 min | Real-time | n8n webhook + email |

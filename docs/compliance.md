@@ -154,7 +154,7 @@ DarPilot implements controls from **Annex A** of ISO 27001:2022. This is a **sel
 | Audit logging | `backend/services.py`, `ai/agent.py` | ISO A.8.15, Law 09-08 Art. 8 |
 | PII redaction | `ai/agent.py` | Law 09-08 Art. 5, 8, 12 |
 | RBAC implementation | `backend/auth.py`, `backend/routes.py` | Law 09-08 Art. 9, ISO A.5.15, A.5.18 |
-| Adversarial defense rate | 100% (27/27) | ISO A.5.7, A.8.26 |
+| Red-team results | `docs/redteam.md` (9/17 dev, 5/10 held-out stopped with a hijacked model) | ISO A.5.7, A.8.26 |
 
 ---
 
