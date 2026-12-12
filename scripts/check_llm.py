@@ -47,8 +47,12 @@ def agent_sized_prompt() -> str:
     return "\n\n".join(f"{role}: {content}" for role, content in messages)
 
 
-def check(provider, label: str, prompt: str) -> bool:
-    """Call ``provider`` once with ``prompt`` and print a one-line result."""
+def check(provider, label: str, prompt: str, expect_tool_call: bool = False) -> bool:
+    """Call ``provider`` once with ``prompt`` and print a one-line result.
+
+    With ``expect_tool_call``, also report whether the agent could parse a
+    tool call from the answer (the sample question should trigger a search).
+    """
     started = time.monotonic()
     try:
         answer = provider.generate(prompt)
@@ -64,6 +68,15 @@ def check(provider, label: str, prompt: str) -> bool:
     if info:
         print("        model used: {model_version}  tokens: prompt={prompt_tokens} "
               "thinking={thinking_tokens} answer={answer_tokens}".format(**info))
+    if expect_tool_call:
+        from ai.agent import Agent
+        from ai.llm import FakeLLMClient
+
+        calls = Agent(llm_client=FakeLLMClient())._extract_tool_calls(answer)
+        if calls:
+            print(f"        tool call parsed: {calls[0]['tool']} {calls[0]['args']}")
+        else:
+            print("        WARNING: no tool call parsed; the agent would not search")
     return True
 
 
@@ -96,7 +109,8 @@ def main(argv=None) -> int:
         print(f"\n{provider.name}: model={provider.model} timeout={provider.timeout}s{extra}")
         if check(provider, "tiny prompt", TINY_PROMPT):
             working.append(provider.name)
-            check(provider, f"agent prompt ({len(big_prompt)} chars)", big_prompt)
+            check(provider, f"agent prompt ({len(big_prompt)} chars)", big_prompt,
+                  expect_tool_call=True)
 
     if working:
         print(f"\nThe app will answer with: {working[0]}")

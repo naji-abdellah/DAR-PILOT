@@ -40,7 +40,7 @@ class Working(LLMClient):
 def test_gemini_uses_moving_alias_by_default(monkeypatch):
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     client = GeminiLLMClient(api_key="k")
-    assert client.model == DEFAULT_GEMINI_MODEL == "gemini-flash-latest"
+    assert client.model == DEFAULT_GEMINI_MODEL == "gemini-flash-lite-latest"
     assert f"/models/{DEFAULT_GEMINI_MODEL}:generateContent" in client.url
 
 

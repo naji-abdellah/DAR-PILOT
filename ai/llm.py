@@ -24,9 +24,11 @@ logger = logging.getLogger("darpilot.llm")
 
 # Model names come from the environment because provider model IDs change
 # often. Defaults are moving aliases that follow the current model:
-# - Gemini: "gemini-flash-latest" (Google's alias for the current Flash model)
+# - Gemini: "gemini-flash-lite-latest" (Google's alias for the current
+#   Flash-Lite model). Measured with scripts/check_llm.py on the free tier:
+#   Flash-Lite answered in about 1 s, Flash took about 40 s even for "OK".
 # - OpenRouter: "openrouter/free" (routes to a currently available free model)
-DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
+DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
 # Seconds to wait for one provider answer. Agent prompts are long and current
