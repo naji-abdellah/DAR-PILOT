@@ -311,9 +311,9 @@ darpilot/
 
 ## License
 
-No license has been chosen yet (there is no `LICENSE` file), so the default
-copyright rules apply. Educational project demonstrating secure AI
-engineering practices.
+MIT License: see [LICENSE](LICENSE). You may reuse the code if you keep the
+copyright notice; it comes with no warranty. Educational project
+demonstrating secure AI engineering practices.
 
 ---
 
