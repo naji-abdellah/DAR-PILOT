@@ -120,7 +120,7 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 **Demo:** every claim in docs is verifiable in code.
 - [x] **M10.1** Update `docs/security-report.md`: remove "100% defense" claim, document actual test methodology and limitations.
 - [ ] **M10.2** Update `docs/compliance.md`: verify Law 09-08 article numbers; use ISO 27001:2022 numbering consistently.
-- [ ] **M10.3** Fix `docs/threat-model.md`: remove claims about HttpOnly cookies, HSTS, WAL mode, `/agent/chat`, `/admin/users`.
+- [x] **M10.3** Fix `docs/threat-model.md`: remove claims about HttpOnly cookies, HSTS, WAL mode, `/agent/chat`, `/admin/users`.
 - [ ] **M10.4** Fix `docs/risk-register.md`: treatment counts must match list.
 - [ ] **M10.5** Fix `docs/eval.md`: consistent counts.
 - [ ] **M10.6** Update README: remove 🚧, add real screenshots or remove placeholder references.
