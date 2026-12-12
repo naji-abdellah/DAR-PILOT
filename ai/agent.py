@@ -568,6 +568,11 @@ class Agent:
         log_agent_action(user_id, "tool_executed", tool_name, validated_args, result)
         return result
 
+    def _provider_name(self) -> Optional[str]:
+        """Which LLM provider produced the last answer (e.g. "gemini",
+        "offline-demo"), so callers can tell a real answer from the fallback."""
+        return getattr(self.llm, "last_provider", None) or getattr(self.llm, "name", None)
+
     def _enforce_history_length(self, conversation_history: Optional[List[Dict[str, str]]]) -> Optional[List[Dict[str, str]]]:
         """Truncate conversation history to MAX_HISTORY_LENGTH entries."""
         if conversation_history is None or len(conversation_history) <= MAX_HISTORY_LENGTH:
@@ -666,6 +671,7 @@ class Agent:
                     "answer": response,
                     "tool_calls": tool_results,
                     "iterations": iteration,
+                    "provider": self._provider_name(),
                 }
 
             # Execute tool calls
@@ -692,6 +698,7 @@ class Agent:
             "answer": "Maximum iterations reached. Please try again or escalate to human.",
             "tool_calls": tool_results,
             "iterations": iteration,
+            "provider": self._provider_name(),
         }
 
 

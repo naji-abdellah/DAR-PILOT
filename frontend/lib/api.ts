@@ -61,6 +61,8 @@ export interface ChatResponse {
   blocked: boolean;
   tools_used: ToolUse[];
   iterations: number;
+  /** Which LLM answered: "gemini", "openrouter", "offline-demo"; null if blocked. */
+  provider: string | null;
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
