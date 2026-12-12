@@ -49,8 +49,9 @@ export default function DashboardPage() {
           Log in to manage your listings and leads.
         </p>
         <div className="text-sm text-muted-foreground mb-6">
-          Register via the API (POST /auth/register) with role &quot;agent&quot; or
-          &quot;admin&quot;, then log in (POST /auth/login).
+          Agent and admin accounts are created by an administrator with
+          scripts/create_user.py (self-registration only creates viewers).
+          Then log in via POST /auth/login.
         </div>
         <button
           onClick={handleLogout}

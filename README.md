@@ -90,91 +90,96 @@ graph TB
 - **Git**
 - **No Docker required** — runs directly on host
 
-### 1. Clone & Setup Backend
+Run every command below **from the repo root** (the code imports `backend.*` and `ai.*`).
+
+### 1. Install the backend
 
 ```bash
-git clone https://github.com/your-org/darpilot.git
-cd darpilot
+git clone https://github.com/naji-abdellah/DAR-PILOT.git
+cd DAR-PILOT
 
-# Create virtual environment
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-
-# Install Python dependencies
-cd backend
-pip install -r requirements.txt
-
-# Generate synthetic data (100 listings)
-cd ../data
-python generate_listings.py
-
-# Start backend (runs on http://localhost:8000)
-cd ../backend
-uvicorn app:app --reload --port 8000
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r backend/requirements.txt
 ```
 
-### 2. Setup Frontend
+### 2. Configure the environment
+
+```bash
+cp .env.example .env             # Windows: copy .env.example .env
+```
+
+Edit `.env` and set at least `DARPILOT_SECRET_KEY` (the app refuses to start without it):
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+LLM keys (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`) are optional; without them the app uses an offline fake client. `.env` is never committed.
+
+### 3. Create accounts, then generate data
+
+Self-registration through the API always creates a **viewer**. Admin and agent accounts are created with a script (you are prompted for the password; it is never passed on the command line):
+
+```bash
+python scripts/create_user.py --role admin --username admin --email admin@example.com
+python scripts/create_user.py --role agent --username agent1 --email agent1@example.com
+
+python data/generate_listings.py # 100 listings, shared among the agents
+```
+
+Create the agents **before** generating listings, so each agent owns some listings. The scripts read `.env` themselves and create the database tables if needed.
+
+### 4. Start the backend
+
+```bash
+uvicorn backend.app:app --reload --port 8000 --env-file .env
+```
+
+API docs: http://localhost:8000/docs
+
+### 5. Start the frontend
 
 ```bash
 # In a new terminal
 cd frontend
 npm install
-npm run dev  # Runs on http://localhost:3000
+npm run dev                      # http://localhost:3000
 ```
 
-### 3. (Optional) Start n8n for Monitoring
+### 6. (Optional) Start n8n for monitoring
 
 ```bash
 # In a new terminal
-npx n8n start  # Runs on http://localhost:5678
+npx n8n start                    # http://localhost:5678
 # Import workflows from n8n/workflows/
-```
-
-### 4. Configure Environment
-
-Copy `.env.example` to `.env` and fill in:
-
-```bash
-cp .env.example .env
-# Edit .env with your API keys:
-# GEMINI_API_KEY=your_key_here
-# OPENROUTER_API_KEY=your_key_here
-# DARPILOT_SECRET_KEY=your_secure_random_string
-# N8N_WEBHOOK_URL=http://localhost:5678/webhook
 ```
 
 ---
 
-## Demo Accounts
+## Accounts and Roles
 
-After generating data and starting the backend, register users via `POST /auth/register` or use the frontend:
-
-| Role | Capabilities |
-|------|--------------|
-| **Admin** | All listings, all leads, user management |
-| **Agent** | Own listings, own leads, create visits |
-| **Viewer** | Read listings only |
+| Role | How it is created | Capabilities |
+|------|-------------------|--------------|
+| **Admin** | `scripts/create_user.py --role admin` | All listings, all leads |
+| **Agent** | `scripts/create_user.py --role agent` | Own listings, leads for own listings, visits |
+| **Viewer** | `POST /auth/register` | Read listings only |
 
 ---
 
 ## Running Tests
 
 ```bash
-# Activate venv first
-source .venv/bin/activate
+# From the repo root, with the venv active.
+# Tests use their own throwaway databases and secret key; they do not read .env.
+pytest
 
-# Run all tests (122 tests)
-cd backend
-pytest tests/ -v
+# Or one suite at a time
+pytest tests/test_api.py -v
+pytest tests/test_adversarial.py -v
 
-# Run specific test suites
-pytest tests/test_adversarial.py -v      # 27 adversarial tests
-pytest tests/test_scam_detector.py -v    # 16 scam detector tests
-pytest tests/test_n8n_integration.py -v  # 13 n8n integration tests
-pytest tests/test_agent.py -v            # 30 agent/guardrail tests
-
-# Frontend tests
-cd ../frontend
+# Frontend checks
+cd frontend
 npm run lint
 npm run build
 ```
