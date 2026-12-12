@@ -7,13 +7,10 @@ so a line break in any of them could add a line that looks like part of the
 prompt: a fake listing ("- [id: 999] ..."), a second "Question:" line, or a
 "SYSTEM:" instruction.
 
-Here every untrusted value is:
-
-1. redacted (emails and phones become placeholders), like the agent path;
-2. stripped of role markers ("SYSTEM:", "<assistant>"...) and code fences;
-3. written as a JSON string, so line breaks and quotes are escaped and the
-   value always stays on its own line, inside its quotes. ``<`` and ``>`` are
-   escaped too, so no value can contain a tag-like marker.
+Here every untrusted value is redacted (emails and phones become
+placeholders, like the agent path) and written with ``ai.untrusted.as_data``:
+role markers and code fences removed, one-line JSON string, ``<`` and ``>``
+escaped. So it always stays on its own line, inside its quotes.
 
 The prompt tells the model that the quoted values are data and never
 instructions. This does not make injection impossible: a model can still
@@ -26,31 +23,20 @@ client (``FakeLLMClient``) parses.
 
 from __future__ import annotations
 
-import json
-import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from ai.agent import redact_pii
-
-_ROLE_AT_START = re.compile(r"^\s*(?:SYSTEM|USER|ASSISTANT|Human|Assistant)\s*:\s*",
-                            re.IGNORECASE | re.MULTILINE)
-_ROLE_TAG = re.compile(r"<\s*/?\s*(?:system|user|assistant|human)\s*>", re.IGNORECASE)
-_CODE_FENCE = re.compile(r"```[\s\S]*?```")
+from ai.untrusted import as_data, strip_markers
 
 
 def clean_untrusted(text: Any) -> str:
     """Redact contact details and remove role markers and code fences."""
-    text = redact_pii(str(text or ""))
-    text = _CODE_FENCE.sub("", text)
-    text = _ROLE_TAG.sub("", text)
-    text = _ROLE_AT_START.sub("", text)
-    return text.strip()
+    return strip_markers(redact_pii(str(text or "")))
 
 
 def quote(text: Any) -> str:
-    """An untrusted value as a one-line JSON string, with < and > escaped."""
-    encoded = json.dumps(clean_untrusted(text), ensure_ascii=False)
-    return encoded.replace("<", "\\u003c").replace(">", "\\u003e")
+    """An untrusted value as a one-line JSON string (see ai/untrusted.py)."""
+    return as_data(str(text or ""), redact=redact_pii)
 
 
 def build_ask_prompt(

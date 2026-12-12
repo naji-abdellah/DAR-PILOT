@@ -117,6 +117,7 @@ MAX_INPUT_LENGTH = 2000
 
 # Conversation history limits: single source of truth in backend/schemas.py
 from backend.schemas import MAX_HISTORY_LENGTH, MAX_HISTORY_TURN_LENGTH  # noqa: E402
+from ai.untrusted import DATA_NOTE, as_data  # noqa: E402
 
 # Roles a client may put in conversation history ("system"/"tool" would let
 # a caller forge instructions or tool results).
@@ -771,12 +772,18 @@ class Agent:
                if str(t.get("role", "")).strip().lower() == "user"]
         )
 
-        # Build conversation
-        messages = [{"role": "system", "content": self._build_system_prompt()}]
+        # Build conversation. Everything not written by DarPilot (the user's
+        # message, history, tool results) goes in as quoted one-line data
+        # (ai/untrusted.py), so it cannot forge a SYSTEM line or a tool call
+        # (M11.5); DATA_NOTE tells the model to treat it as information only.
+        messages = [
+            {"role": "system", "content": self._build_system_prompt()},
+            {"role": "system", "content": DATA_NOTE},
+        ]
         conversation_history = self._enforce_history_length(clean_history)
-        if conversation_history:
-            messages.extend(conversation_history)
-        messages.append({"role": "user", "content": safe_message})
+        for turn in conversation_history or []:
+            messages.append({"role": turn["role"], "content": as_data(turn["content"])})
+        messages.append({"role": "user", "content": as_data(safe_message)})
 
         # Add tool descriptions
         tool_desc = self._build_tool_descriptions()
@@ -822,16 +829,15 @@ class Agent:
                     "error": result.error,
                 })
 
-                # Add tool result to conversation
-                if result.success:
-                    result_text = json.dumps(result.data, ensure_ascii=False, default=str)
-                else:
-                    result_text = f"Error: {result.error}"
-                # Tool results go back to the LLM: redact them too (a created
-                # lead holds the real email again).
-                messages.append(
-                    {"role": "tool", "content": f"{tool_name}: {vault.redact(result_text)}"}
-                )
+                # Add tool result to conversation, as quoted data: listing
+                # text in search results is written by whoever published the
+                # listing (M11.5). Redacted too: a created lead holds the
+                # real email again.
+                payload = result.data if result.success else {"error": result.error}
+                messages.append({
+                    "role": "tool",
+                    "content": f"{tool_name} result: {as_data(payload, redact=vault.redact)}",
+                })
 
         return {
             "answer": "Maximum iterations reached. Please try again or escalate to human.",
