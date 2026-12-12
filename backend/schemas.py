@@ -84,3 +84,11 @@ class AskRequest(BaseModel):
     conversation_history: Optional[List[HistoryTurn]] = Field(
         None, max_length=MAX_HISTORY_LENGTH
     )
+
+class ChatRequest(BaseModel):
+    """A message to the tool-using agent (POST /agent/chat)."""
+
+    message: str = Field(..., min_length=1, max_length=2000)
+    conversation_history: Optional[List[HistoryTurn]] = Field(
+        None, max_length=MAX_HISTORY_LENGTH
+    )

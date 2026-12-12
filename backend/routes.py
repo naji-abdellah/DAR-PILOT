@@ -13,12 +13,15 @@ Authenticated endpoints (require a valid Bearer token):
 - POST /leads                → create lead (public lead capture)
 - POST /visits               → schedule a visit
 - GET /visits/{id}           → single visit
+- POST /agent/chat          → tool-using AI agent (tools depend on role)
 
 Roles are enforced server-side via ``require_role``.
 """
 
 import os
 import re
+
+import jwt
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -31,6 +34,7 @@ from backend import services
 from backend.schemas import (
     AIErrorAlert,
     AskRequest,
+    ChatRequest,
     BlockedPromptAlert,
     LeadCreate,
     ListingCreate,
@@ -41,7 +45,7 @@ from backend.schemas import (
 )
 from ai import rag
 from ai.llm import get_llm_client
-from ai.agent import validate_input, redact_pii
+from ai.agent import Agent, redact_pii, tools_for_role, validate_input
 
 router = APIRouter()
 
@@ -52,6 +56,28 @@ ASK_RATE_LIMIT = os.environ.get("DARPILOT_ASK_RATE_LIMIT", "20/minute")
 SECURITY_RATE_LIMIT = os.environ.get("DARPILOT_SECURITY_RATE_LIMIT", "10/minute")
 
 limiter = Limiter(key_func=get_remote_address)
+
+
+def _user_or_ip_key(request: Request) -> str:
+    """Rate-limit key: the authenticated user's id, else the client IP.
+
+    Per-user limits are harder to dodge than per-IP ones (shared NAT, proxies,
+    rotating IPs). An invalid token falls back to the IP; auth still rejects it.
+    """
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        try:
+            sub = auth.decode_token(header[7:]).get("sub")
+        except jwt.InvalidTokenError:
+            sub = None
+        if sub:
+            return f"user:{sub}"
+    return get_remote_address(request)
+
+
+def _chat_rate_limit() -> str:
+    """Read at request time, so it can be changed without re-importing."""
+    return os.environ.get("DARPILOT_CHAT_RATE_LIMIT", "10/minute")
 
 
 # ── Auth endpoints ────────────────────────────────────────────────────
@@ -364,6 +390,39 @@ def get_visit(
     if visit is None:
         raise HTTPException(status_code=404, detail="Visit not found")
     return visit
+
+
+@router.post("/agent/chat", response_model=dict)
+@limiter.limit(_chat_rate_limit, key_func=_user_or_ip_key)
+def agent_chat(
+    request: Request,
+    payload: ChatRequest,
+    current_user: dict = Depends(auth.get_current_user),
+):
+    """Chat with the tool-using agent. Requires login.
+
+    The tools the agent may use come from the caller's role on the server
+    (viewers cannot book visits), whatever the LLM asks for. Every tool call
+    and blocked prompt is audit-logged with the real user id.
+    """
+    agent = Agent(
+        llm_client=get_llm_client(),
+        allowed_tools=tools_for_role(current_user["role"]),
+    )
+    history = [turn.model_dump() for turn in payload.conversation_history or []]
+    result = agent.run(
+        payload.message, user_id=current_user["id"], conversation_history=history
+    )
+    # Return what the UI needs, not raw tool data (which may contain lead PII).
+    return {
+        "answer": result["answer"],
+        "blocked": result.get("blocked", False),
+        "tools_used": [
+            {"tool": c["tool"], "success": c["success"], "error": c["error"]}
+            for c in result["tool_calls"]
+        ],
+        "iterations": result["iterations"],
+    }
 
 
 @router.get("/health")

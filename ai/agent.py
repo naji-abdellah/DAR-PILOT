@@ -12,7 +12,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import requests
 
@@ -429,6 +429,22 @@ def alert_blocked_prompt(
     )
 
 
+# ── Role-based tool permissions ─────────────────────────────────────────────
+
+# Which agent tools each role may use (least privilege). Booking a visit is
+# staff-only, and still requires human approval on top.
+ROLE_TOOLS: Dict[str, frozenset] = {
+    "viewer": frozenset(["search_listings", "create_lead", "escalate_to_human"]),
+    "agent": ALLOWED_TOOLS,
+    "admin": ALLOWED_TOOLS,
+}
+
+
+def tools_for_role(role: str) -> frozenset:
+    """Return the tools ``role`` may use; unknown roles get none."""
+    return ROLE_TOOLS.get(role, frozenset())
+
+
 # ── Agent ──────────────────────────────────────────────────────────────────
 
 class Agent:
@@ -439,11 +455,19 @@ class Agent:
         llm_client: Optional[LLMClient] = None,
         max_iterations: int = MAX_ITERATIONS,
         require_human_approval_for_booking: bool = True,
+        allowed_tools: Optional[Iterable[str]] = None,
     ):
+        """``allowed_tools`` narrows the global allowlist for this caller
+        (see ``tools_for_role``). It can only remove tools, never add any."""
         self.llm = llm_client or get_llm_client()
         self.max_iterations = max_iterations
         self.require_human_approval_for_booking = require_human_approval_for_booking
-        self.tools = TOOLS
+        self.allowed_tools = (
+            ALLOWED_TOOLS if allowed_tools is None
+            else ALLOWED_TOOLS & frozenset(allowed_tools)
+        )
+        # The LLM is only told about tools this caller may use.
+        self.tools = {n: t for n, t in TOOLS.items() if n in self.allowed_tools}
 
     def _build_system_prompt(self) -> str:
         """Load system prompt from versioned file."""
@@ -503,6 +527,15 @@ class Agent:
         if tool_name not in ALLOWED_TOOLS:
             result = ToolResult(success=False, error=f"Tool '{tool_name}' is not allowed")
             log_agent_action(user_id, "tool_blocked", tool_name, args, result)
+            return result
+
+        # Role check, enforced here on the server: even if a prompt injection
+        # makes the LLM request a tool, the caller's role decides.
+        if tool_name not in self.allowed_tools:
+            result = ToolResult(
+                success=False, error=f"Tool '{tool_name}' is not permitted for your role"
+            )
+            log_agent_action(user_id, "tool_forbidden_for_role", tool_name, args, result)
             return result
 
         tool = self.tools.get(tool_name)
