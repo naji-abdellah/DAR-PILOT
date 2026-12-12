@@ -20,7 +20,6 @@ Roles are enforced server-side via ``require_role``.
 
 import json
 import os
-import re
 
 import jwt
 from typing import List, Optional
@@ -47,6 +46,7 @@ from backend.schemas import (
 from ai import rag
 from ai.llm import get_llm_client
 from ai.agent import Agent, redact_pii, tools_for_role, validate_input
+from ai.ask_prompt import build_ask_prompt
 
 router = APIRouter()
 
@@ -179,9 +179,9 @@ def ask(request: Request, payload: AskRequest):
     when nothing relevant is found. Returns the answer plus the listing IDs
     used as sources.
 
-    Input is validated for length and prompt injection, and PII is redacted
-    before sending to the LLM. Listing text is sanitized to prevent
-    role-marker forgery.
+    Input is validated for length and prompt injection. The prompt is built
+    by ``ai.ask_prompt.build_ask_prompt``: question, history and listing text
+    are redacted and quoted, so they cannot forge prompt lines.
     """
     question = payload.question.strip()
 
@@ -217,49 +217,11 @@ def ask(request: Request, payload: AskRequest):
         }
 
     client = get_llm_client()
-    
-    # Sanitize ALL listing fields to prevent role-marker forgery and injection
-    # via title/city/neighborhood (not just chunk_text).
-    def sanitize_chunk(text: str) -> str:
-        """Remove potential role markers and control sequences from listing text."""
-        # Remove SYSTEM/USER/ASSISTANT role markers
-        text = re.sub(r"^\s*(SYSTEM|USER|ASSISTANT|Human|Assistant)\s*:\s*", "", text, flags=re.IGNORECASE | re.MULTILINE)
-        # Remove angle-bracket role markers
-        text = re.sub(r"<\s*(?:system|user|assistant|human)\s*>", "", text, flags=re.IGNORECASE)
-        # Remove markdown code fences that could hide instructions
-        text = re.sub(r"```[\s\S]*?```", "", text)
-        return text.strip()
 
-    context_lines = "\n".join(
-        f"- [id: {r['listing_id']}] {sanitize_chunk(r['title'])} ({sanitize_chunk(r['city'])}, {sanitize_chunk(r['neighborhood'])}) "
-        f"{r['price_mad']} MAD, {sanitize_chunk(r['property_type'])}, {sanitize_chunk(r['status'])}. {sanitize_chunk(r['chunk_text'])}"
-        for r in relevant
-    )
-
-    # Include the (schema-bounded, already validated) conversation history.
-    # Each turn is PII-redacted and stripped of role markers so it cannot
-    # forge new turns inside the prompt.
-    history_text = ""
-    if payload.conversation_history:
-        history_lines = []
-        for turn in payload.conversation_history:
-            content = sanitize_chunk(redact_pii(turn.content))
-            if content:
-                history_lines.append(f"{turn.role.capitalize()}: {content}")
-        if history_lines:
-            history_text = "Conversation so far:\n" + "\n".join(history_lines) + "\n\n"
-
-    lang = "French" if _looks_french(question) else "English"
-    prompt = (
-        "You are a helpful real-estate assistant for a fictional Moroccan agency.\n"
-        "Answer the question in the same language as the question (French or English).\n"
-        "Use ONLY the provided listings. Cite each listing you mention as [id: N].\n"
-        "Do not invent listings or prices.\n\n"
-        f"{history_text}"
-        f"Listings:\n{context_lines}\n\n"
-        f"Question: {question}\n"
-        "Answer:"
-    )
+    # Question, history and listing text are untrusted: build_ask_prompt
+    # redacts them and writes each one as a quoted one-line value, so none of
+    # them can add a fake listing, question or role line to the prompt (M7.8).
+    prompt = build_ask_prompt(question, relevant, payload.conversation_history)
     # ResilientLLMClient retries, falls back through the providers (logging
     # each failure) and ends with the offline fake client, so it does not
     # raise. It records which provider answered.

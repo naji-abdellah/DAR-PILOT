@@ -235,6 +235,7 @@ darpilot/
 │   ├── agent.py       # Tool-using agent + guardrails
 │   ├── llm.py         # LLMClient implementations
 │   ├── rag.py         # RAG pipeline (chunk, embed, search)
+│   ├── ask_prompt.py  # /ask prompt: untrusted values redacted and quoted
 │   └── scam_detector.py # Rule-based + ML scam detection
 ├── prompts/           # Versioned prompt files
 │   ├── agent_system_v1.txt
@@ -285,7 +286,7 @@ darpilot/
 | **M4** Agent & Guardrails | ✅ | 4 tools, PII redaction, audit log, 30 tests |
 | **M5** Red Teaming | ✅ | First attack suite (its 100% figure was not valid; replaced in M9), n8n, scam detector |
 | **M6** CI & Polish | ✅ | GitHub Actions, docs, README |
-| **M7** Critical fixes | Partial | Admin self-registration, IDOR, visit ownership, rate limits, Gemini key in header; M7.8 open |
+| **M7** Critical fixes | ✅ | Admin self-registration, IDOR, visit ownership, rate limits, Gemini key in header, `/ask` prompt from quoted untrusted values |
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
 | **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
