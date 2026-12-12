@@ -306,6 +306,7 @@ darpilot/
 - [Red Team](docs/redteam.md) — M9 method and results (development set, held-out set, real model)
 - [Evaluation](docs/eval.md) — RAG hit rate methodology & results
 - [Journal](docs/journal.md) — Learning progress & security insights
+- [Project Summary](docs/project-summary.md) — What was done, in numbers and milestone by milestone
 
 ---
 

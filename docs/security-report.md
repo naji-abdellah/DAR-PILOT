@@ -282,7 +282,7 @@ hijacked, and it has measured its own weak points honestly: indirect
 injection through listings, no output check, no confirmation before
 saving leads. It is a learning project, **not production-ready**. Before
 any real deployment, it needs at least:
-- the open M11 items;
+- an output check and a confirmation before saving leads;
 - HttpOnly cookies and a frontend CSP;
 - HTTPS;
 - an external review.
