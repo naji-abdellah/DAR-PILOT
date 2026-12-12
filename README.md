@@ -171,7 +171,7 @@ npx n8n start                    # http://localhost:5678
 |------|-------------------|--------------|
 | **Admin** | `scripts/create_user.py --role admin` | All listings, all leads |
 | **Agent** | `scripts/create_user.py --role agent` | Own listings, leads for own listings, visits |
-| **Viewer** | `POST /auth/register` | Read listings only |
+| **Viewer** | `POST /auth/register` | Read listings; chat with the assistant, which can search listings, record a lead and escalate (no visits, cannot read leads) |
 
 ---
 
@@ -205,12 +205,12 @@ npm run build
 | **Prompt Injection Defense** | Server-side controls (roles, tool allowlist, human approval, lead contact rule) plus a regex input filter; red team: 9/17 development and 5/10 held-out attacks stopped with a fully hijacked model; 16/17 and 9/10 with the real Gemini model |
 | **SQL Injection Prevention** | 100% parameterized queries, Pydantic validation |
 | **RBAC** | Admin/Agent/Viewer enforced server-side |
-| **PII Protection** | Phone/email redacted before LLM calls |
-| **Audit Logging** | Every tool call + blocked attempts logged |
+| **PII Protection** | Emails and phones replaced by placeholders before LLM calls; restored only to save a lead the user asked for |
+| **Audit Logging** | Every agent tool call and blocked message, without names, contact details or free text ([details](docs/security-report.md#audit-and-monitoring)) |
 | **LLM Resilience** | Exponential backoff + Gemini→OpenRouter→Fake fallback |
 | **Secret Scanning** | Gitleaks pre-commit + CI |
 | **SAST** | Bandit, Semgrep, pip-audit, npm audit in CI |
-| **Monitoring** | n8n workflows for blocked prompts, failed logins, AI errors |
+| **Monitoring** | n8n alerts for blocked prompts and failed logins; the AI-error alert is manual for now (M11.2) |
 
 ---
 
@@ -243,23 +243,27 @@ darpilot/
 ├── data/              # Synthetic data generator
 │   └── generate_listings.py
 ├── tests/             # Pytest test suites
-│   ├── test_api.py           # 29 API + authz tests
-│   ├── test_agent.py         # 30 agent/guardrail tests
+│   ├── test_api.py           # API, authorization, SQL injection
+│   ├── test_agent.py         # agent tools, guardrails, PII redaction, audit log
+│   ├── test_agent_chat.py    # POST /agent/chat: roles, lead contact rule
+│   ├── test_llm_providers.py # Gemini/OpenRouter clients, timeouts, fallback
 │   ├── test_redteam.py       # red-team suite (redteam/, docs/redteam.md)
 │   ├── test_redteam_loader.py # held-out attack file loader (M9.2)
-│   ├── test_scam_detector.py # 16 scam detector tests
-│   ├── test_n8n_integration.py # 13 n8n tests
-│   ├── test_rag.py           # 7 RAG tests
-│   └── test_schema.py        # 4 schema tests
+│   ├── test_scam_detector.py # scam detector rules
+│   ├── test_n8n_integration.py # n8n alerts
+│   ├── test_rag.py           # RAG chunking and search
+│   ├── test_schema.py        # database schema
+│   └── test_setup_scripts.py # create_user.py, generate_listings.py
 ├── redteam/           # Red-team attacks and harness (M9)
 ├── n8n/workflows/     # n8n monitoring workflows
-├── scripts/           # Utility scripts
+├── scripts/           # create_user, check_llm, run_redteam, eval_rag
 ├── docs/              # Documentation
 │   ├── threat-model.md
 │   ├── risk-register.md
 │   ├── security-report.md
 │   ├── compliance.md
 │   ├── eval.md
+│   ├── redteam.md     # M9 red-team method and results (+ raw reports)
 │   └── journal.md
 ├── .github/workflows/ # CI/CD pipeline
 ├── .env.example
@@ -267,27 +271,6 @@ darpilot/
 ├── CONTEXT.md
 └── README.md
 ```
-
----
-
-## Screenshots
-
-### Listings Page
-![Listings](docs/screenshots/listings.png)
-
-### Listing Detail
-![Listing Detail](docs/screenshots/listing-detail.png)
-
-### Agent Dashboard
-![Dashboard](docs/screenshots/dashboard.png)
-
-### Lead Capture Form
-![Lead Form](docs/screenshots/lead-form.png)
-
-### Adversarial Test Report
-![Adversarial Report](docs/screenshots/adversarial-report.png)
-
-*Place actual screenshots in `docs/screenshots/`*
 
 ---
 
@@ -301,16 +284,22 @@ darpilot/
 | **M3** RAG | ✅ | Search + ask, 94% hit rate, 7 tests |
 | **M4** Agent & Guardrails | ✅ | 4 tools, PII redaction, audit log, 30 tests |
 | **M5** Red Teaming | ✅ | First attack suite (its 100% figure was not valid; replaced in M9), n8n, scam detector |
-| **M6** CI & Polish | 🚧 | GitHub Actions, docs, README |
+| **M6** CI & Polish | ✅ | GitHub Actions, docs, README |
+| **M7** Critical fixes | Partial | Admin self-registration, IDOR, visit ownership, rate limits, Gemini key in header; M7.8 open |
+| **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
+| **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
+| **M10** Docs match code | Partial | Security report, threat model, risk register, eval, audit log, README; M10.2 open |
+| **M11** Agent gaps | Partial | History limit done; approval flow, alerts, sanitized tool results open |
 
 ---
 
 ## Security Documentation
 
-- [Threat Model](docs/threat-model.md) — STRIDE analysis, 14 threats, mitigations
+- [Threat Model](docs/threat-model.md) — STRIDE analysis, 16 threats, status after the M9 red team
 - [Risk Register](docs/risk-register.md) — 15 risks scored, treatment plan
 - [Security Report](docs/security-report.md) — Red-team results, scans, audit, open risks
 - [Compliance Note](docs/compliance.md) — Morocco Law 09-08 & ISO 27001 mapping
+- [Red Team](docs/redteam.md) — M9 method and results (development set, held-out set, real model)
 - [Evaluation](docs/eval.md) — RAG hit rate methodology & results
 - [Journal](docs/journal.md) — Learning progress & security insights
 
@@ -318,7 +307,9 @@ darpilot/
 
 ## License
 
-MIT License — Educational project demonstrating secure AI engineering practices.
+No license has been chosen yet (there is no `LICENSE` file), so the default
+copyright rules apply. Educational project demonstrating secure AI
+engineering practices.
 
 ---
 
