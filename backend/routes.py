@@ -119,9 +119,10 @@ def login(request: Request, payload: UserLogin):
     """Verify credentials and return a short-lived JWT."""
     user = services.authenticate_user(payload.username, payload.password)
     if user is None:
-        # Alert n8n about failed login
+        # Alert n8n about the failed login, in the background: the answer
+        # must not wait for n8n.
         client_ip = request.client.host if request.client else None
-        services.alert_failed_login(payload.username, client_ip)
+        services.alert_in_background(services.alert_failed_login, payload.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",

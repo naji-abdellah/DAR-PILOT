@@ -242,6 +242,10 @@ longer matched the patterns and was stored in pieces. The test is
   once: two events at the same instant can be counted as one.
 - The window code is tested outside n8n (`tests/test_n8n_workflows.py`,
   run with Node.js); the workflows were not run in a live n8n for M11.3.
+- Alerts from the request path (blocked prompt, failed login, LLM
+  provider failure) are sent in a background thread, so the answer never
+  waits for n8n. There is no retry: if n8n is down, the alert is lost (a
+  warning is logged only when the call itself raises).
 - The AI-error cooldown is kept in memory: it restarts with the server,
   and each server process has its own.
 - The alert says which provider failed and the error type and message

@@ -498,14 +498,10 @@ def alert_blocked_prompt(
     attack_type: str,
     payload: str,
     ip: Optional[str] = None,
-) -> bool:
-    """Send blocked prompt alert via the service layer (routes to n8n webhook)."""
-    return services.alert_blocked_prompt(
-        user_id=user_id,
-        attack_type=attack_type,
-        payload=payload,
-        ip=ip,
-    )
+) -> None:
+    """Send the blocked-prompt alert to n8n in the background, so the
+    blocked answer does not wait for n8n."""
+    services.alert_in_background(services.alert_blocked_prompt, user_id, attack_type, payload, ip)
 
 
 # ── Role-based tool permissions ─────────────────────────────────────────────

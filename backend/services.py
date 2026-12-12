@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import os
 import json
+import logging
 import sqlite3
+import threading
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -531,6 +533,28 @@ def _send_n8n_webhook(endpoint: str, payload: Dict[str, Any]) -> bool:
     except Exception:
         # Never let alerting break the main flow
         return False
+
+
+def _run_alert(alert, args) -> None:
+    try:
+        alert(*args)
+    except Exception:  # noqa: BLE001 - an alert must never surface as an error
+        logging.getLogger("darpilot.alerts").warning("n8n alert %s failed", getattr(alert, "__name__", alert))
+
+
+def _dispatch(alert, args) -> None:
+    """Start the alert in a daemon thread (tests replace this)."""
+    threading.Thread(target=_run_alert, args=(alert, args), daemon=True).start()
+
+
+def alert_in_background(alert, *args) -> None:
+    """Send an n8n alert without making the request wait for it.
+
+    The webhook has a 5 s timeout, and a stopped n8n took about 4 s to
+    refuse the connection on Windows: a blocked prompt or a failed login
+    answered that much later. The alert now runs in a background thread.
+    """
+    _dispatch(alert, args)
 
 
 def alert_blocked_prompt(
