@@ -148,7 +148,7 @@ DarPilot implements controls from **Annex A** of ISO 27001:2022. This is a **sel
 | Threat model (STRIDE) | `docs/threat-model.md` | ISO A.5.7, A.5.8, A.8.27 |
 | Risk register | `docs/risk-register.md` | ISO A.5.7, A.5.12 |
 | Security report | `docs/security-report.md` | ISO A.5.7, A.8.26 |
-| Adversarial test suite | `tests/test_adversarial.py` | ISO A.5.7, A.8.26 |
+| Adversarial test suite | `tests/test_redteam.py`, `docs/redteam.md` | ISO A.5.7, A.8.26 |
 | CI security pipeline | `.github/workflows/ci.yml` | ISO A.8.8, A.8.26, A.8.28 |
 | Gitleaks pre-commit | `.git/hooks/pre-commit` | ISO A.8.4, A.8.28 |
 | Audit logging | `backend/services.py`, `ai/agent.py` | ISO A.8.15, Law 09-08 Art. 8 |
