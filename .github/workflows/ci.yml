@@ -11,9 +11,8 @@ jobs:
   python-security:
     name: Python Security & Tests
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./backend
+    # All steps run from the repo root: tests/ lives at the root and the
+    # code imports packages as `backend.*` and `ai.*`.
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,11 +22,12 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r backend/requirements.txt
           pip install pytest pytest-cov bandit semgrep pip-audit
 
       - name: Run pytest with coverage
@@ -42,7 +42,7 @@ jobs:
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         with:
-          files: ./backend/coverage.xml
+          files: ./coverage.xml
           fail_ci_if_error: false
 
       - name: Run Bandit (SAST)
@@ -50,30 +50,33 @@ jobs:
         continue-on-error: true
 
       - name: Upload Bandit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bandit-report
-          path: backend/bandit-report.json
+          path: bandit-report.json
 
       - name: Run Semgrep (SAST)
-        run: semgrep --config=auto --json=semgrep-report.json backend/ ai/ || true
+        run: semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
         continue-on-error: true
 
       - name: Upload Semgrep report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: semgrep-report
-          path: backend/semgrep-report.json
+          path: semgrep-report.json
 
       - name: Run pip-audit (Dependency scanning)
-        run: pip-audit --format=json --output=pip-audit-report.json || true
+        run: pip-audit -r backend/requirements.txt --format=json --output=pip-audit-report.json || true
         continue-on-error: true
 
       - name: Upload pip-audit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pip-audit-report
-          path: backend/pip-audit-report.json
+          path: pip-audit-report.json
 
   # ── Secret Scanning ───────────────────────────────────────────────────
   secret-scan:
