@@ -476,6 +476,8 @@ def log_agent_action(
     record_id = None
     if result.success and isinstance(result.data, dict) and isinstance(result.data.get("id"), int):
         record_id = result.data["id"]  # e.g. the lead or visit created
+    elif isinstance(result.data, dict) and isinstance(result.data.get("approval_id"), int):
+        record_id = result.data["approval_id"]  # the visit request filed
     try:
         services.log_action(
             user_id=user_id,
@@ -673,14 +675,11 @@ class Agent:
             log_agent_action(user_id, "tool_validation_error", tool_name, args, result)
             return result
 
-        # Human approval for booking
+        # Human approval for booking (M11.1): the visit is not booked here.
+        # A request is filed, and an admin approves it with
+        # POST /admin/approvals/{id}/approve, which creates the visit.
         if tool_name == "book_visit" and self.require_human_approval_for_booking:
-            # In a real implementation, this would pause and wait for human approval
-            # For now, we log and require the caller to handle approval
-            result = ToolResult(
-                success=False,
-                error="HUMAN_APPROVAL_REQUIRED: Visit booking requires human confirmation",
-            )
+            result = self._request_visit_approval(validated_args, user_id)
             log_agent_action(user_id, "tool_requires_approval", tool_name, validated_args, result)
             return result
 
@@ -688,6 +687,37 @@ class Agent:
         result = tool.execute(validated_args, user_id)
         log_agent_action(user_id, "tool_executed", tool_name, validated_args, result)
         return result
+
+    @staticmethod
+    def _request_visit_approval(args: Dict[str, Any], user_id: Optional[int]) -> ToolResult:
+        """File a visit request for an admin. Never books the visit."""
+        if user_id is None:
+            return ToolResult(
+                success=False,
+                error="HUMAN_APPROVAL_REQUIRED: Visit booking requires human confirmation",
+            )
+        try:
+            request = services.request_visit_approval(
+                requested_by=user_id,
+                lead_id=args["lead_id"],
+                listing_id=args["listing_id"],
+                scheduled_at=args["scheduled_at"],
+                notes=args.get("notes"),
+            )
+        except (ValueError, TypeError) as exc:
+            return ToolResult(
+                success=False,
+                error=f"HUMAN_APPROVAL_REQUIRED: the visit request was not filed: {exc}",
+            )
+        approval_id = request["approval_id"]
+        return ToolResult(
+            success=False,  # nothing is booked until an admin approves
+            data=request,
+            error=(
+                f"HUMAN_APPROVAL_REQUIRED: visit request #{approval_id} is waiting "
+                "for approval by a staff member; the visit is not booked yet"
+            ),
+        )
 
     def _provider_name(self) -> Optional[str]:
         """Which LLM provider produced the last answer (e.g. "gemini",

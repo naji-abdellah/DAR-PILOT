@@ -326,7 +326,25 @@ def create_visit(
     if status not in repositories.VALID_VISIT_STATUSES:
         raise ValueError(f"Invalid visit status: {status!r}. Must be one of: {repositories.VALID_VISIT_STATUSES}")
     notes = _validate_optional_string(notes, "notes", MAX_NOTES_LEN) or ""
+    _check_visit_target(lead_id, listing_id, agent_id)
 
+    visit_id = repositories.create_visit(lead_id, listing_id, scheduled_at, status, notes)
+    return {
+        "id": visit_id,
+        "lead_id": lead_id,
+        "listing_id": listing_id,
+        "scheduled_at": scheduled_at,
+        "status": status,
+        "notes": notes,
+    }
+
+
+def _check_visit_target(lead_id: int, listing_id: int, agent_id: Optional[int]) -> None:
+    """Raise ``ValueError`` unless the lead and listing can share a visit.
+
+    The listing and lead must exist, the lead must belong to the listing
+    when it names one, and an agent (``agent_id`` set) must own the listing.
+    """
     # Verify listing exists and get its agent
     listing = repositories.get_listing_by_id(listing_id)
     if listing is None:
@@ -346,15 +364,110 @@ def create_visit(
         if listing.get("agent_id") != agent_id:
             raise ValueError("Agent does not own this listing")
 
-    visit_id = repositories.create_visit(lead_id, listing_id, scheduled_at, status, notes)
-    return {
-        "id": visit_id,
-        "lead_id": lead_id,
-        "listing_id": listing_id,
-        "scheduled_at": scheduled_at,
-        "status": status,
-        "notes": notes,
-    }
+
+# ── Visit approvals (M11.1) ──────────────────────────────────────────────
+#
+# The agent never books a visit itself: ``book_visit`` files a request, and
+# an admin approves or rejects it. A fooled model can at most add a request
+# to the queue, and each user may have only a few waiting at once.
+
+MAX_PENDING_APPROVALS_PER_USER = 5
+
+
+class ApprovalNotFound(LookupError):
+    """No visit request with this id."""
+
+
+class ApprovalAlreadyDecided(RuntimeError):
+    """The visit request was already approved or rejected."""
+
+
+def _requester_agent_id(user_id: int) -> Optional[int]:
+    """The id to check listing ownership with: set for agents, ``None`` for admins."""
+    user = repositories.get_user_by_id(user_id)
+    if user is None:
+        raise ValueError("Requesting user not found")
+    if user.get("role") == "admin":
+        return None
+    if user.get("role") == "agent":
+        return user_id
+    raise ValueError("Only staff accounts can request visits")
+
+
+def request_visit_approval(
+    requested_by: int,
+    lead_id: int,
+    listing_id: int,
+    scheduled_at: str,
+    notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    """File a visit request for an admin to approve. Creates no visit.
+
+    Checked now, with the same rules as ``create_visit`` (an agent only for
+    their own listings), so the queue holds only requests that could be
+    booked.
+    """
+    if not isinstance(requested_by, int):
+        raise TypeError("requested_by must be an integer")
+    if not isinstance(lead_id, int) or not isinstance(listing_id, int):
+        raise TypeError("lead_id and listing_id must be integers")
+    scheduled_at = _validate_required_string(scheduled_at, "scheduled_at", 50)
+    if len(scheduled_at) < 10:
+        raise ValueError("scheduled_at must be a valid datetime string (e.g., 2026-01-15T10:00:00)")
+    notes = _validate_optional_string(notes, "notes", MAX_NOTES_LEN) or ""
+    _check_visit_target(lead_id, listing_id, _requester_agent_id(requested_by))
+    if repositories.count_pending_approvals(requested_by) >= MAX_PENDING_APPROVALS_PER_USER:
+        raise ValueError("Too many visit requests are already waiting for approval")
+
+    approval_id = repositories.create_visit_approval(
+        requested_by, lead_id, listing_id, scheduled_at, notes
+    )
+    return {"approval_id": approval_id, "status": "pending"}
+
+
+def list_visit_approvals(status: str = "pending") -> List[Dict[str, Any]]:
+    """Visit requests with this status (admin view)."""
+    return repositories.list_visit_approvals(status)
+
+
+def _pending_approval(approval_id: int) -> Dict[str, Any]:
+    if not isinstance(approval_id, int):
+        raise TypeError("approval_id must be an integer")
+    approval = repositories.get_visit_approval(approval_id)
+    if approval is None:
+        raise ApprovalNotFound(approval_id)
+    if approval["status"] != "pending":
+        raise ApprovalAlreadyDecided(approval_id)
+    return approval
+
+
+def approve_visit(approval_id: int, admin_id: int) -> Dict[str, Any]:
+    """Approve a request and book its visit.
+
+    The rules are checked again: the listing may have changed owner or the
+    lead may be gone since the request was filed.
+    """
+    approval = _pending_approval(approval_id)
+    _check_visit_target(
+        approval["lead_id"],
+        approval["listing_id"],
+        _requester_agent_id(approval["requested_by"]),
+    )
+    visit_id = repositories.approve_visit_approval(approval_id, admin_id)
+    if visit_id is None:  # decided by someone else in the meantime
+        raise ApprovalAlreadyDecided(approval_id)
+    log_action(admin_id, "visit_approved", "visit_approvals", approval_id,
+               json.dumps({"visit_id": visit_id}))
+    return {"approval_id": approval_id, "status": "approved", "visit_id": visit_id}
+
+
+def reject_visit(approval_id: int, admin_id: int) -> Dict[str, Any]:
+    """Reject a request. No visit is created."""
+    _pending_approval(approval_id)
+    if not repositories.reject_visit_approval(approval_id, admin_id):
+        raise ApprovalAlreadyDecided(approval_id)
+    log_action(admin_id, "visit_rejected", "visit_approvals", approval_id, None)
+    return {"approval_id": approval_id, "status": "rejected"}
 
 
 def get_visit_by_id(visit_id: int) -> Optional[Dict[str, Any]]:

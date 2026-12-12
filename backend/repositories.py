@@ -212,6 +212,112 @@ def get_visit_by_id(visit_id: int) -> Optional[Dict[str, Any]]:
         return _row_to_dict(cursor.fetchone())
 
 
+# ── Visit approvals (M11.1) ──────────────────────────────────────────────
+
+VALID_APPROVAL_STATUSES = ("pending", "approved", "rejected")
+
+
+def create_visit_approval(
+    requested_by: int,
+    lead_id: int,
+    listing_id: int,
+    scheduled_at: str,
+    notes: Optional[str] = None,
+) -> int:
+    """Insert a pending visit request and return its ``id``."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO visit_approvals
+               (requested_by, lead_id, listing_id, scheduled_at, notes, status)
+               VALUES (?, ?, ?, ?, ?, 'pending')""",
+            (requested_by, lead_id, listing_id, scheduled_at, notes),
+        )
+        approval_id = cursor.lastrowid
+        conn.commit()
+    return approval_id
+
+
+def get_visit_approval(approval_id: int) -> Optional[Dict[str, Any]]:
+    """Fetch a visit request by primary key. Returns ``None`` if not found."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM visit_approvals WHERE id = ?", (approval_id,))
+        return _row_to_dict(cursor.fetchone())
+
+
+def list_visit_approvals(status: str = "pending", limit: int = 100) -> List[Dict[str, Any]]:
+    """List visit requests with the given status, oldest first."""
+    if status not in VALID_APPROVAL_STATUSES:
+        raise ValueError(f"Invalid approval status: {status!r}")
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM visit_approvals WHERE status = ? ORDER BY id LIMIT ?",
+            (status, limit),
+        )
+        return _rows_to_dicts(cursor.fetchall())
+
+
+def count_pending_approvals(requested_by: int) -> int:
+    """How many of this user's visit requests are still waiting."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*) FROM visit_approvals WHERE requested_by = ? AND status = 'pending'",
+            (requested_by,),
+        )
+        return cursor.fetchone()[0]
+
+
+def approve_visit_approval(approval_id: int, decided_by: int) -> Optional[int]:
+    """Approve a pending request and create its visit, in one transaction.
+
+    The ``status = 'pending'`` condition makes the decision happen once:
+    two admins approving at the same time cannot create two visits. Returns
+    the new visit id, or ``None`` if the request was not pending.
+    """
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """UPDATE visit_approvals
+               SET status = 'approved', decided_by = ?, decided_at = datetime('now')
+               WHERE id = ? AND status = 'pending'""",
+            (decided_by, approval_id),
+        )
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return None
+        cursor.execute(
+            """INSERT INTO visits (lead_id, listing_id, scheduled_at, status, notes)
+               SELECT lead_id, listing_id, scheduled_at, 'scheduled', notes
+               FROM visit_approvals WHERE id = ?""",
+            (approval_id,),
+        )
+        visit_id = cursor.lastrowid
+        cursor.execute(
+            "UPDATE visit_approvals SET visit_id = ? WHERE id = ?",
+            (visit_id, approval_id),
+        )
+        conn.commit()
+    return visit_id
+
+
+def reject_visit_approval(approval_id: int, decided_by: int) -> bool:
+    """Reject a pending request. Returns ``False`` if it was not pending."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """UPDATE visit_approvals
+               SET status = 'rejected', decided_by = ?, decided_at = datetime('now')
+               WHERE id = ? AND status = 'pending'""",
+            (decided_by, approval_id),
+        )
+        changed = cursor.rowcount == 1
+        conn.commit()
+    return changed
+
+
 # ── Audit Log ────────────────────────────────────────────────────────────
 
 def log_action(
