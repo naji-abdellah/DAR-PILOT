@@ -45,6 +45,22 @@ CREATE TABLE IF NOT EXISTS visits (
     created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Visits the agent proposed, waiting for a staff member (M11.1). A visit
+-- row is created only when an admin approves the request.
+CREATE TABLE IF NOT EXISTS visit_approvals (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    requested_by INTEGER NOT NULL REFERENCES users(id),
+    lead_id      INTEGER NOT NULL REFERENCES leads(id),
+    listing_id   INTEGER NOT NULL REFERENCES listings(id),
+    scheduled_at TEXT    NOT NULL,
+    notes        TEXT,
+    status       TEXT    NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+    visit_id     INTEGER REFERENCES visits(id),
+    decided_by   INTEGER REFERENCES users(id),
+    decided_at   TEXT,
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER REFERENCES users(id),
@@ -61,6 +77,8 @@ CREATE INDEX IF NOT EXISTS idx_leads_listing_id ON leads(listing_id);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
 CREATE INDEX IF NOT EXISTS idx_visits_lead_id ON visits(lead_id);
 CREATE INDEX IF NOT EXISTS idx_visits_listing_id ON visits(listing_id);
+CREATE INDEX IF NOT EXISTS idx_visit_approvals_status ON visit_approvals(status);
+CREATE INDEX IF NOT EXISTS idx_visit_approvals_requested_by ON visit_approvals(requested_by);
 CREATE INDEX IF NOT EXISTS idx_audit_log_user_id ON audit_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
 

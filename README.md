@@ -169,8 +169,8 @@ npx n8n start                    # http://localhost:5678
 
 | Role | How it is created | Capabilities |
 |------|-------------------|--------------|
-| **Admin** | `scripts/create_user.py --role admin` | All listings, all leads |
-| **Agent** | `scripts/create_user.py --role agent` | Own listings, leads for own listings, visits |
+| **Admin** | `scripts/create_user.py --role admin` | All listings, all leads; approves or rejects the visits the assistant requests (`/admin/approvals`) |
+| **Agent** | `scripts/create_user.py --role agent` | Own listings, leads for own listings, visits; through the assistant, visit requests that an admin must approve |
 | **Viewer** | `POST /auth/register` | Read listings; chat with the assistant, which can search listings, record a lead and escalate (no visits, cannot read leads) |
 
 ---
@@ -247,7 +247,7 @@ darpilot/
 ├── tests/             # Pytest test suites
 │   ├── test_api.py           # API, authorization, SQL injection
 │   ├── test_agent.py         # agent tools, guardrails, PII redaction, audit log
-│   ├── test_agent_chat.py    # POST /agent/chat: roles, lead contact rule
+│   ├── test_agent_chat.py    # POST /agent/chat: roles, lead contact rule, visit approvals
 │   ├── test_llm_providers.py # Gemini/OpenRouter clients, timeouts, fallback
 │   ├── test_redteam.py       # red-team suite (redteam/, docs/redteam.md)
 │   ├── test_redteam_loader.py # held-out attack file loader (M9.2)
@@ -291,7 +291,7 @@ darpilot/
 | **M8** Repo & CI fixes | ✅ | Requirements, CI gates that fail the build, login + chat UI |
 | **M9** Honest red team | ✅ | Hijacked model, no-guardrails baseline, held-out set, real Gemini ([results](docs/redteam.md)) |
 | **M10** Docs match code | ✅ | Security report, threat model, risk register, eval, audit log, README, compliance note |
-| **M11** Agent gaps | Partial | History limit and quoted tool results done; approval flow and alerts open |
+| **M11** Agent gaps | Partial | History limit, quoted tool results and visit approval flow done; alerts open |
 
 ---
 

@@ -405,6 +405,53 @@ def health():
     return {"status": "ok", "version": "0.1.0"}
 
 
+# ── Visit approvals (M11.1) ─────────────────────────────────────────────
+#
+# The agent's book_visit tool only files a request. An admin reads the
+# queue and approves (which books the visit) or rejects it. Notes in a
+# request were written by the model: show them as plain text.
+
+
+@router.get("/admin/approvals", response_model=List[dict])
+def list_approvals(
+    status: str = Query("pending", pattern="^(pending|approved|rejected)$"),
+    current_user: dict = Depends(auth.require_role("admin")),
+):
+    """List visit requests (pending by default). Admin only."""
+    return services.list_visit_approvals(status)
+
+
+def _decide(approval_id: int, decide, admin: dict) -> dict:
+    if approval_id <= 0:
+        raise HTTPException(status_code=400, detail="approval_id must be positive")
+    try:
+        return decide(approval_id, admin["id"])
+    except services.ApprovalNotFound:
+        raise HTTPException(status_code=404, detail="Visit request not found")
+    except services.ApprovalAlreadyDecided:
+        raise HTTPException(status_code=409, detail="Visit request already decided")
+    except ValueError as e:  # the lead or listing no longer allows this visit
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/admin/approvals/{approval_id}/approve", response_model=dict)
+def approve_approval(
+    approval_id: int,
+    current_user: dict = Depends(auth.require_role("admin")),
+):
+    """Approve a visit request and book the visit. Admin only."""
+    return _decide(approval_id, services.approve_visit, current_user)
+
+
+@router.post("/admin/approvals/{approval_id}/reject", response_model=dict)
+def reject_approval(
+    approval_id: int,
+    current_user: dict = Depends(auth.require_role("admin")),
+):
+    """Reject a visit request; no visit is booked. Admin only."""
+    return _decide(approval_id, services.reject_visit, current_user)
+
+
 # ── Security Alert Endpoints (for n8n integration) ──────────────────────
 
 # Rate limiter for security endpoints (stricter than login)

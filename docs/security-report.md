@@ -172,13 +172,14 @@ positives" claim had no reproducible evidence and has been removed.
 ## Audit and monitoring
 
 **Audit log.** Table `audit_log` (`backend/schema.sql`). Each row holds
-`user_id`, `action`, `table_name`, `record_id` (always empty today),
+`user_id`, `action`, `table_name`, `record_id` (the record created or decided, when there is one),
 `details` (JSON text) and `created_at`.
 
 | Event | `action` | Written by | `details` |
 |---|---|---|---|
 | Agent tool ran | `tool_executed` | `log_agent_action` (`ai/agent.py`) | `{"tool", "args", "success", "error"}`, where `args` are the validated arguments with personal fields replaced by their length (see below); `record_id` = id of the lead or visit created |
-| Agent tool refused | `tool_blocked` (not allowlisted), `tool_forbidden_for_role`, `tool_validation_error`, `tool_error`, `tool_requires_approval` | same | same shape; `args` before validation (validated ones for `tool_requires_approval`) |
+| Agent tool refused | `tool_blocked` (not allowlisted), `tool_forbidden_for_role`, `tool_validation_error`, `tool_error`, `tool_requires_approval` | same | same shape; `args` before validation (validated ones for `tool_requires_approval`, whose `record_id` = id of the visit request filed) |
+| Admin decides a visit request | `visit_approved`, `visit_rejected` | `approve_visit`, `reject_visit` (`backend/services.py`) | `{"visit_id"}` when approved; `record_id` = id of the request |
 | Message blocked by the input filter | `input_blocked` | same | `tool` = `validation`, `args.excerpt` = the message **redacted, then cut to 100 characters**, `error` = the filter's reason (attack type) |
 | Admin sends a test alert | `security_alert_sent` | `_audit_manual_alert` (`backend/routes.py`) | `{"kind", "label"}`; the alert payload is not stored |
 
@@ -249,7 +250,6 @@ longer matched the patterns and was stored in pieces. The test is
 | JWT in `localStorage` | An XSS in the frontend could steal the token | Mitigated by `SafeMarkdown` and React escaping; HttpOnly cookie not implemented |
 | CSP set on API responses only | The Next.js pages send no CSP | Open |
 | No HTTPS or HSTS configuration | The project runs locally | Out of scope for a local demo; required before any deployment |
-| `book_visit` approval has no approval flow | An agent's booking is refused rather than queued | Open (M11.1) |
 | LLM cost flooding, provider outage (risk register R-06, R-12) | Free-tier limits, unavailable answers | Partial: input limits, rate limits, round cap, fallback chain |
 | SQLite (R-15) | No concurrent writes at scale | Accepted for a demo |
 

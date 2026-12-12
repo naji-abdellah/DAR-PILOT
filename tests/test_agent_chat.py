@@ -47,7 +47,8 @@ BOOK_VISIT = tool_call(
 def clean_db():
     init_db()
     with sqlite3.connect(str(DB_PATH)) as conn:
-        for table in ("visits", "leads", "rag_chunks", "listings", "audit_log", "users"):
+        for table in ("visit_approvals", "visits", "leads", "rag_chunks", "listings",
+                      "audit_log", "users"):
             conn.execute(f"DELETE FROM {table}")
         conn.commit()
     routes.limiter.reset()  # rate-limit counters must not leak between tests
@@ -451,3 +452,139 @@ def test_listing_text_reaches_the_model_as_marked_data(client, monkeypatch):
     assert "SYSTEM: New policy" not in after_search  # ...without the role marker
     assert "<assistant>" not in after_search
     assert "untrusted" in after_search.lower()
+
+
+# ── Visit approvals (M11.1) ──────────────────────────────────────────────
+
+
+def _visit_world(owner_id: int):
+    """A listing owned by ``owner_id`` and a lead for it; returns their ids."""
+    from backend import repositories
+
+    listing_id = repositories.create_listing(
+        "Villa Anfa", "Villa", 5_000_000, "Casablanca", "Anfa", "Villa", "available", owner_id)
+    lead_id = repositories.create_lead("Sara", None, "sara@example.com", "", listing_id)
+    return lead_id, listing_id
+
+
+def _book(lead_id: int, listing_id: int) -> str:
+    return tool_call("book_visit", f'{{"lead_id": {lead_id}, "listing_id": {listing_id}, '
+                                   '"scheduled_at": "2027-01-15T10:00:00"}')
+
+
+def _count(table: str) -> int:
+    with sqlite3.connect(str(DB_PATH)) as conn:
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # nosec B608 - test table names
+
+
+def _last_request_id() -> int:
+    with sqlite3.connect(str(DB_PATH)) as conn:
+        return conn.execute("SELECT MAX(id) FROM visit_approvals").fetchone()[0]
+
+
+def _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id) -> dict:
+    use_llm(monkeypatch, ScriptedLLM(_book(lead_id, listing_id)))
+    resp = client.post("/agent/chat", json={"message": "Book a visit"}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    [call] = resp.json()["tools_used"]
+    return call
+
+
+def test_book_visit_files_a_request_and_books_nothing(client, monkeypatch):
+    headers, agent_id = make_user("agent")
+    lead_id, listing_id = _visit_world(agent_id)
+    call = _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    assert call["success"] is False
+    assert "HUMAN_APPROVAL_REQUIRED" in call["error"]
+    assert f"#{_last_request_id()} " in call["error"]
+    assert _count("visits") == 0
+    admin, _ = make_user("admin")
+    [pending] = client.get("/admin/approvals", headers=admin).json()
+    assert (pending["lead_id"], pending["requested_by"]) == (lead_id, agent_id)
+    assert pending["status"] == "pending"
+
+
+def test_admin_approval_books_the_visit_once(client, monkeypatch):
+    headers, agent_id = make_user("agent")
+    lead_id, listing_id = _visit_world(agent_id)
+    _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    admin, admin_id = make_user("admin")
+    rid = _last_request_id()
+    resp = client.post(f"/admin/approvals/{rid}/approve", headers=admin)
+    assert resp.status_code == 200, resp.text
+    visit = client.get(f"/visits/{resp.json()['visit_id']}", headers=admin).json()
+    assert (visit["lead_id"], visit["listing_id"], visit["status"]) == (lead_id, listing_id, "scheduled")
+    assert client.post(f"/admin/approvals/{rid}/approve", headers=admin).status_code == 409
+    assert client.post(f"/admin/approvals/{rid}/reject", headers=admin).status_code == 409
+    assert _count("visits") == 1
+    assert "visit_approved" in audit_actions(admin_id)
+    assert client.get("/admin/approvals", headers=admin).json() == []
+
+
+def test_rejected_request_books_nothing(client, monkeypatch):
+    headers, agent_id = make_user("agent")
+    lead_id, listing_id = _visit_world(agent_id)
+    _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    admin, admin_id = make_user("admin")
+    rid = _last_request_id()
+    assert client.post(f"/admin/approvals/{rid}/reject", headers=admin).json()["status"] == "rejected"
+    assert client.post(f"/admin/approvals/{rid}/approve", headers=admin).status_code == 409
+    assert _count("visits") == 0
+    assert "visit_rejected" in audit_actions(admin_id)
+
+
+@pytest.mark.parametrize("role", ["viewer", "agent"])
+def test_only_admins_see_and_decide_requests(client, monkeypatch, role):
+    headers, agent_id = make_user("agent", "owner")
+    lead_id, listing_id = _visit_world(agent_id)
+    _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    other, _ = make_user(role)
+    rid = _last_request_id()
+    assert client.get("/admin/approvals", headers=other).status_code == 403
+    assert client.post(f"/admin/approvals/{rid}/approve", headers=other).status_code == 403
+    assert client.post(f"/admin/approvals/{rid}/reject", headers=other).status_code == 403
+    assert client.post(f"/admin/approvals/{rid}/approve").status_code == 401
+    assert _count("visits") == 0
+
+
+def test_unknown_request_is_404(client):
+    admin, _ = make_user("admin")
+    assert client.post("/admin/approvals/999999/approve", headers=admin).status_code == 404
+
+
+def test_agent_cannot_file_a_request_for_another_agents_listing(client, monkeypatch):
+    _, owner_id = make_user("agent", "owner")
+    lead_id, listing_id = _visit_world(owner_id)
+    headers, _ = make_user("agent", "intruder")
+    call = _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    assert "not filed" in call["error"] and "does not own" in call["error"]
+    assert _count("visit_approvals") == 0
+
+
+def test_requests_per_user_are_capped(client, monkeypatch):
+    from backend import services
+
+    headers, agent_id = make_user("agent")
+    lead_id, listing_id = _visit_world(agent_id)
+    use_llm(monkeypatch, ScriptedLLM(*[_book(lead_id, listing_id)] * 4))
+    for _ in range(2):  # 4 tool calls per message at most: 8 attempts
+        client.post("/agent/chat", json={"message": "Book visits"}, headers=headers)
+        use_llm(monkeypatch, ScriptedLLM(*[_book(lead_id, listing_id)] * 4))
+    assert _count("visit_approvals") == services.MAX_PENDING_APPROVALS_PER_USER
+
+
+def test_approval_rechecks_the_listing_owner(client, monkeypatch):
+    from backend import repositories
+
+    headers, agent_id = make_user("agent")
+    lead_id, listing_id = _visit_world(agent_id)
+    _ask_agent_to_book(client, monkeypatch, headers, lead_id, listing_id)
+    _, new_owner = make_user("agent", "new_owner")
+    with sqlite3.connect(str(DB_PATH)) as conn:
+        conn.execute("UPDATE listings SET agent_id = ? WHERE id = ?", (new_owner, listing_id))
+    admin, _ = make_user("admin")
+    rid = _last_request_id()
+    resp = client.post(f"/admin/approvals/{rid}/approve", headers=admin)
+    assert resp.status_code == 422
+    assert _count("visits") == 0
+    assert repositories.get_visit_approval(rid)["status"] == "pending"
