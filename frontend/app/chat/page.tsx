@@ -2,9 +2,33 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  Clock,
+  Loader2,
+  SendHorizontal,
+  ShieldAlert,
+  User,
+  X,
+} from "lucide-react";
 import SafeMarkdown from "@/components/SafeMarkdown";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, clearToken, type ChatTurn, type ToolUse } from "@/lib/api";
 import { useToken } from "@/lib/useToken";
+import { cn } from "@/lib/utils";
 
 // Mirror the server's limits (backend/schemas.py) so requests are not rejected.
 const MAX_MESSAGE_LENGTH = 2000;
@@ -23,6 +47,12 @@ interface Message {
 }
 
 const OFFLINE = "offline-demo";
+
+const EXAMPLES = [
+  "Je cherche un riad à Marrakech",
+  "Show me villas in Casablanca under 3,000,000 MAD",
+  "I'd like an agent to contact me about an apartment in Maarif",
+];
 
 /**
  * Build the history to send with the next message.
@@ -43,6 +73,94 @@ function buildHistory(messages: Message[]): ChatTurn[] {
   return turns.slice(-MAX_HISTORY_TURNS);
 }
 
+/** A visit request filed for staff approval (M11.1) is not a failure. */
+function awaitsApproval(tool: ToolUse): boolean {
+  return !tool.success && (tool.error ?? "").startsWith("HUMAN_APPROVAL_REQUIRED");
+}
+
+function ToolBadge({ tool }: { tool: ToolUse }) {
+  const pending = awaitsApproval(tool);
+  const Icon = tool.success ? Check : pending ? Clock : X;
+  return (
+    <Badge
+      variant="outline"
+      title={tool.error ?? "succeeded"}
+      className={cn(
+        "font-mono",
+        tool.success && "border-emerald-600/30 text-emerald-700 dark:text-emerald-400",
+        pending && "border-amber-500/40 text-amber-700 dark:text-amber-400",
+        !tool.success && !pending && "border-destructive/30 text-destructive",
+      )}
+    >
+      <Icon data-icon="inline-start" />
+      {tool.tool}
+      {pending && " · awaiting approval"}
+    </Badge>
+  );
+}
+
+function Avatar({ role }: { role: Message["role"] }) {
+  const Icon = role === "user" ? User : Bot;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center rounded-full border",
+        role === "assistant" && "bg-primary text-primary-foreground",
+      )}
+    >
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+function MessageBubble({ m }: { m: Message }) {
+  const isUser = m.role === "user";
+  const warning = m.blocked || m.notice;
+  return (
+    <div className={cn("flex gap-2", isUser && "flex-row-reverse")}>
+      <Avatar role={m.role} />
+      <div className={cn("flex max-w-[85%] flex-col gap-1.5", isUser && "items-end")}>
+        <div
+          className={cn(
+            "rounded-2xl px-3.5 py-2 text-sm",
+            isUser && "rounded-tr-sm bg-primary text-primary-foreground",
+            !isUser && !warning && "rounded-tl-sm bg-muted",
+            warning && "rounded-tl-sm border border-amber-500/40 bg-amber-500/10",
+          )}
+        >
+          {m.blocked && (
+            <div className="mb-1 flex items-center gap-1 text-xs font-semibold">
+              <ShieldAlert className="size-3.5" aria-hidden />
+              Blocked by guardrails
+            </div>
+          )}
+          {/* Only real assistant answers are Markdown (rendered safely: no HTML,
+              no clickable links). The user's own text and local notices are
+              shown exactly as typed. */}
+          {m.role === "assistant" && !warning ? (
+            <SafeMarkdown text={m.content} />
+          ) : (
+            <div className="whitespace-pre-wrap">{m.content}</div>
+          )}
+        </div>
+        {m.tools && m.tools.length > 0 && (
+          <ul className="flex flex-wrap gap-1" aria-label="Tools used">
+            {m.tools.map((t, j) => (
+              <li key={j}>
+                <ToolBadge tool={t} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {m.provider && (
+          <span className="font-mono text-[10px] text-muted-foreground">via {m.provider}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ChatPage() {
   // undefined while rendering on the server, then the token or null.
   const token = useToken();
@@ -50,12 +168,13 @@ export default function ChatPage() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // Braces matter: an effect may only return a cleanup function, and in newer
   // browsers smooth scrollIntoView() returns a Promise.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [messages, sending]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -93,118 +212,129 @@ export default function ChatPage() {
     }
   }
 
-  if (token === undefined) {
-    return <div className="py-12 text-center">Loading...</div>;
+  // Enter sends, Shift+Enter adds a new line.
+  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      formRef.current?.requestSubmit();
+    }
   }
 
-  if (!token) {
+  if (token === undefined) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold mb-2">DarPilot assistant</h1>
-        <p className="text-muted-foreground mb-6">
-          Log in to ask about listings, get in touch with an agent, or plan a visit.
-        </p>
-        <Link
-          href="/login"
-          className="inline-block bg-blue-600 text-white px-4 py-2 rounded font-medium hover:bg-blue-700"
-        >
-          Log in or create an account
-        </Link>
+      <div className="flex justify-center py-16 text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" aria-label="Loading" />
       </div>
     );
   }
 
+  if (!token) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
+        <Card className="items-center text-center">
+          <CardHeader className="w-full items-center">
+            <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <Bot className="size-5" aria-hidden />
+            </span>
+            <CardTitle className="text-xl">DarPilot assistant</CardTitle>
+            <CardDescription>
+              Log in to ask about listings, get in touch with an agent, or plan a visit.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter className="w-full justify-center">
+            <Link href="/login" className={buttonVariants({ size: "lg" })}>
+              Log in or create an account
+            </Link>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
+
+  const offline = messages.some((m) => m.provider === OFFLINE);
+
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 flex flex-col h-[calc(100vh-4rem)]">
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold">DarPilot assistant</h1>
+    <div className="mx-auto flex h-[calc(100dvh-3.5rem)] max-w-3xl flex-col gap-3 px-4 py-6 sm:px-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">DarPilot assistant</h1>
         <p className="text-sm text-muted-foreground">
-          Ask in French or English, e.g. &ldquo;Je cherche un riad à Marrakech&rdquo;. Answers cite
-          listings as [id: N]. Fictional agency, synthetic data only.
+          Ask in French or English. Answers cite listings as [id: N]. Fictional agency,
+          synthetic data only.
         </p>
       </div>
 
-      {messages.some((m) => m.provider === OFFLINE) && (
-        <div
-          role="status"
-          className="mb-3 p-3 rounded text-sm bg-amber-50 text-amber-900 border border-amber-200"
-        >
-          <strong>Offline demo mode:</strong> no LLM provider answered, so the assistant
-          cannot search listings or use tools. Set a <code>GEMINI_API_KEY</code> in{" "}
-          <code>.env</code> and run <code>python scripts/check_llm.py</code> to test it.
-        </div>
+      {offline && (
+        <Alert>
+          <AlertTriangle />
+          <AlertTitle>Offline demo mode</AlertTitle>
+          <AlertDescription>
+            No LLM provider answered, so the assistant cannot search listings or use tools. Set
+            a <code>GEMINI_API_KEY</code> in <code>.env</code> and run{" "}
+            <code>python scripts/check_llm.py</code> to test it.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="flex-1 overflow-y-auto space-y-4 border rounded-xl p-4" aria-live="polite">
-        {messages.length === 0 && (
-          <p className="text-sm text-muted-foreground">No messages yet.</p>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
-            <div
-              className={
-                "max-w-[85%] rounded-lg px-4 py-2 text-sm " +
-                (m.role === "user"
-                  ? "bg-blue-600 text-white"
-                  : m.blocked || m.notice
-                    ? "bg-amber-50 text-amber-900 border border-amber-200"
-                    : "bg-gray-100 text-gray-900")
-              }
-            >
-              {m.blocked && <div className="text-xs font-semibold mb-1">Blocked by guardrails</div>}
-              {/* Only real assistant answers are Markdown; the user's own text and
-                  local notices are shown exactly as typed. */}
-              {m.role === "assistant" && !m.notice && !m.blocked ? (
-                <SafeMarkdown text={m.content} />
-              ) : (
-                <div className="whitespace-pre-wrap">{m.content}</div>
-              )}
-              {m.tools && m.tools.length > 0 && (
-                <ul className="mt-2 flex flex-wrap gap-1">
-                  {m.tools.map((t, j) => (
-                    <li
-                      key={j}
-                      title={t.error ?? "succeeded"}
-                      className={
-                        "text-xs font-mono rounded px-2 py-0.5 border " +
-                        (t.success
-                          ? "border-green-300 text-green-800 bg-green-50"
-                          : "border-red-300 text-red-800 bg-red-50")
-                      }
-                    >
-                      {t.success ? "✓" : "✗"} {t.tool}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {m.provider && (
-                <div className="mt-1 text-[10px] font-mono opacity-60">via {m.provider}</div>
-              )}
+      <Card className="min-h-0 flex-1 py-0">
+        <CardContent
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-4"
+          aria-live="polite"
+        >
+          {messages.length === 0 && (
+            <div className="m-auto flex max-w-sm flex-col items-center gap-3 text-center">
+              <Bot className="size-8 text-muted-foreground" aria-hidden />
+              <p className="text-sm text-muted-foreground">
+                Start with one of these, or type your own question.
+              </p>
+              <div className="flex flex-col gap-2">
+                {EXAMPLES.map((example) => (
+                  <Button
+                    key={example}
+                    variant="outline"
+                    className="h-auto py-1.5 whitespace-normal"
+                    onClick={() => setInput(example)}
+                  >
+                    {example}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-        {sending && <p className="text-sm text-muted-foreground">Assistant is thinking...</p>}
-        <div ref={endRef} />
-      </div>
+          )}
+          {messages.map((m, i) => (
+            <MessageBubble key={i} m={m} />
+          ))}
+          {sending && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Avatar role="assistant" />
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Assistant is thinking...
+            </div>
+          )}
+          <div ref={endRef} />
+        </CardContent>
+      </Card>
 
-      <form onSubmit={send} className="mt-4 flex gap-2">
+      <form ref={formRef} onSubmit={send} className="flex items-end gap-2">
         <label htmlFor="chat-input" className="sr-only">Message</label>
-        <input
+        <Textarea
           id="chat-input"
-          className="flex-1 border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className="max-h-40 min-h-10 resize-none"
+          rows={1}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Type your message..."
+          onKeyDown={onKeyDown}
+          placeholder="Type your message... (Enter to send, Shift+Enter for a new line)"
           maxLength={MAX_MESSAGE_LENGTH}
           autoComplete="off"
         />
-        <button
+        <Button
           type="submit"
+          size="icon-lg"
           disabled={sending || !input.trim()}
-          className="bg-blue-600 text-white px-4 py-2 rounded font-medium disabled:opacity-50 hover:bg-blue-700"
+          aria-label="Send message"
         >
-          Send
-        </button>
+          <SendHorizontal />
+        </Button>
       </form>
     </div>
   );
