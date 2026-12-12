@@ -1,12 +1,15 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useState } from "react";
-import { clearToken, getToken } from "@/lib/api";
+import { clearToken } from "@/lib/api";
+import { useToken } from "@/lib/useToken";
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
-  const token = getToken();
+  // localStorage does not exist during server rendering; useToken handles
+  // that and re-renders when the user logs in or out.
+  const token = useToken();
 
   return (
     <nav className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
@@ -20,11 +23,12 @@ export function Navbar() {
             <Link href="/" className="text-sm font-medium hover:underline">Home</Link>
             <Link href="/listings" className="text-sm font-medium hover:underline">Listings</Link>
             <Link href="/leads/new" className="text-sm font-medium hover:underline">Contact Us</Link>
+            <Link href="/chat" className="text-sm font-medium hover:underline">Assistant</Link>
             {token ? (
               <>
                 <Link href="/dashboard" className="text-sm font-medium hover:underline">Dashboard</Link>
                 <button
-                  onClick={() => { clearToken(); window.location.reload(); }}
+                  onClick={() => clearToken()}
                   className="text-sm font-medium text-red-600 hover:underline"
                 >
                   Logout
@@ -32,7 +36,7 @@ export function Navbar() {
               </>
             ) : (
               <>
-                <span className="text-xs font-mono text-muted-foreground">not logged in</span>
+                <Link href="/login" className="text-sm font-medium text-blue-600 hover:underline">Log in</Link>
               </>
             )}
           </div>
@@ -50,17 +54,20 @@ export function Navbar() {
           <Link href="/" className="block py-2 text-sm font-medium hover:underline">Home</Link>
           <Link href="/listings" className="block py-2 text-sm font-medium hover:underline">Listings</Link>
           <Link href="/leads/new" className="block py-2 text-sm font-medium hover:underline">Contact Us</Link>
+          <Link href="/chat" className="block py-2 text-sm font-medium hover:underline">Assistant</Link>
           {token ? (
             <>
               <Link href="/dashboard" className="block py-2 text-sm font-medium hover:underline">Dashboard</Link>
               <button
-                onClick={() => { clearToken(); window.location.reload(); }}
+                onClick={() => clearToken()}
                 className="block py-2 text-sm font-medium text-red-600 hover:underline"
               >
                 Logout
               </button>
             </>
-          ) : null}
+          ) : (
+            <Link href="/login" className="block py-2 text-sm font-medium text-blue-600 hover:underline">Log in</Link>
+          )}
         </div>
       )}
     </nav>

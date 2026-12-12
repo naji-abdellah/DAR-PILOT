@@ -1,4 +1,4 @@
-﻿export interface Listing {
+export interface Listing {
   id: number;
   title: string;
   description: string;
@@ -45,17 +45,56 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ToolUse {
+  tool: string;
+  success: boolean;
+  error: string | null;
+}
+
+export interface ChatResponse {
+  answer: string;
+  blocked: boolean;
+  tools_used: ToolUse[];
+  iterations: number;
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+/** An HTTP error from the API, carrying the status code (401, 429, ...). */
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** Turn FastAPI's `{"detail": ...}` error body into a readable message. */
+function errorMessage(body: string, status: number): string {
+  try {
+    const detail = JSON.parse(body)?.detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  } catch {
+    // not JSON: fall through
+  }
+  return body || `Request failed with status ${status}`;
+}
 
 async function request<T>(path: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     cache: "no-store",
-    headers: { "Content-Type": "application/json", ...opts?.headers },
     ...opts,
+    // Merged last, so passing an Authorization header keeps the JSON content type.
+    headers: { "Content-Type": "application/json", ...opts?.headers },
   });
   if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Request failed with status ${res.status}`);
+    const body = await res.text().catch(() => "");
+    throw new ApiError(res.status, errorMessage(body, res.status));
   }
   return (await res.json()) as T;
 }
@@ -94,6 +133,14 @@ export const api = {
   getLeadsForListing: (listingId: number, token: string) => request<Lead[]>(`/leads/listing/${listingId}`, {
     headers: { Authorization: `Bearer ${token}` },
   }),
+  chat: (
+    body: { message: string; conversation_history: ChatTurn[] },
+    token: string,
+  ) => request<ChatResponse>("/agent/chat", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  }),
   login: (username: string, password: string) =>
     request<TokenResponse>("/auth/login", {
       method: "POST",
@@ -118,11 +165,31 @@ export function getToken(): string | null {
 export function setToken(token: string) {
   if (typeof window === "undefined") return;
   localStorage.setItem("darpilot_token", token);
+  notifyTokenChange();
 }
 
 export function clearToken() {
   if (typeof window === "undefined") return;
   localStorage.removeItem("darpilot_token");
+  notifyTokenChange();
+}
+
+// ── Token change subscription (used by useToken via useSyncExternalStore) ──
+
+const tokenListeners = new Set<() => void>();
+
+function notifyTokenChange() {
+  tokenListeners.forEach((listener) => listener());
+}
+
+/** Call ``listener`` when the token changes, in this tab or another one. */
+export function subscribeToToken(listener: () => void): () => void {
+  tokenListeners.add(listener);
+  window.addEventListener("storage", listener); // login/logout in other tabs
+  return () => {
+    tokenListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
 }
 
 
