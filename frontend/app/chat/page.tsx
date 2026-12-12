@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import SafeMarkdown from "@/components/SafeMarkdown";
 import { ApiError, api, clearToken, type ChatTurn, type ToolUse } from "@/lib/api";
 import { useToken } from "@/lib/useToken";
 
@@ -142,7 +143,7 @@ export default function ChatPage() {
           <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
             <div
               className={
-                "max-w-[85%] rounded-lg px-4 py-2 text-sm whitespace-pre-wrap " +
+                "max-w-[85%] rounded-lg px-4 py-2 text-sm " +
                 (m.role === "user"
                   ? "bg-blue-600 text-white"
                   : m.blocked || m.notice
@@ -151,7 +152,13 @@ export default function ChatPage() {
               }
             >
               {m.blocked && <div className="text-xs font-semibold mb-1">Blocked by guardrails</div>}
-              {m.content}
+              {/* Only real assistant answers are Markdown; the user's own text and
+                  local notices are shown exactly as typed. */}
+              {m.role === "assistant" && !m.notice && !m.blocked ? (
+                <SafeMarkdown text={m.content} />
+              ) : (
+                <div className="whitespace-pre-wrap">{m.content}</div>
+              )}
               {m.tools && m.tools.length > 0 && (
                 <ul className="mt-2 flex flex-wrap gap-1">
                   {m.tools.map((t, j) => (
