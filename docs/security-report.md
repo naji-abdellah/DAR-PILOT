@@ -41,7 +41,7 @@ explains why.
 | Backend API | FastAPI, Python 3.11 | Parameterized SQL (`backend/repositories.py`); roles checked server-side (`require_role` in `backend/routes.py`); rate limits on login, registration and chat; pydantic size limits (`backend/schemas.py`); security headers on API responses (`backend/app.py`) |
 | Auth | PyJWT HS256, bcrypt | JWT expires after 30 minutes; passwords limited to bcrypt's 72 bytes; register errors do not reveal which field is taken |
 | Frontend | Next.js + Tailwind | Assistant answers rendered by `SafeMarkdown` (no HTML, links not clickable). The JWT is kept in `localStorage`, so an XSS could read it (see open issues) |
-| RAG | fastembed + SQLite | Listing text is chunked and searched; the prompt asks the model to cite `[id: N]`. Search results are **not** filtered before they reach the model (M11.5) |
+| RAG | fastembed + SQLite | Listing text is chunked and searched; the prompt asks the model to cite `[id: N]`. In `POST /ask`, the question, history and listing text are redacted and written as quoted one-line values marked as untrusted data, so they cannot forge prompt lines (`ai/ask_prompt.py`, M7.8). In the agent, search results are **not** yet treated this way (M11.5) |
 | LLM layer | Gemini / OpenRouter / offline demo | Timeouts, retry and fallback chain (`ai/llm.py`); emails and phones replaced by placeholders before the model sees them (`PIIVault`, `ai/agent.py`) |
 | Agent | 4 tools | Tool allowlist, tools chosen by role, argument validation, human approval for `book_visit`, 5-round cap, lead contact rule, redacted audit log |
 | Monitoring | n8n | Webhooks for blocked prompts and failed logins |

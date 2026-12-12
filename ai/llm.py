@@ -12,6 +12,7 @@ exponential backoff on 429/503 and falls back through the provider chain.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -114,7 +115,10 @@ class FakeLLMClient(LLMClient):
             try:
                 head = line.split("]")[0].split("[id: ")[1]
                 rest = line.split("]", 1)[1].strip()
-                title = rest.split("(")[0].strip()
+                if rest.startswith('"'):  # /ask prompt: the title is a JSON string
+                    title = str(json.JSONDecoder().raw_decode(rest)[0])
+                else:
+                    title = rest.split("(")[0].strip()
                 listings.append({"id": int(head), "title": title})
             except (ValueError, IndexError):
                 continue
@@ -124,8 +128,18 @@ class FakeLLMClient(LLMClient):
     def _parse_question(prompt: str) -> str:
         for line in prompt.splitlines():
             if line.startswith("Question:"):
-                return line.split(":", 1)[1].strip()
+                return FakeLLMClient._unquote(line.split(":", 1)[1].strip())
         return ""
+
+    @staticmethod
+    def _unquote(value: str) -> str:
+        """Values in the /ask prompt are JSON strings (ai/ask_prompt.py)."""
+        if value.startswith('"'):
+            try:
+                return str(json.loads(value))
+            except ValueError:
+                pass
+        return value
 
     @staticmethod
     def _looks_french(text: str) -> bool:
