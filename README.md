@@ -147,6 +147,8 @@ npm install
 npm run dev                      # http://localhost:3000
 ```
 
+Then open http://localhost:3000/login: log in with an account from step 3, or create a viewer account, and chat with the assistant at `/chat`. Without an LLM key the assistant uses the offline fake client, which cannot call tools, so it can only answer that nothing matched.
+
 ### 6. (Optional) Start n8n for monitoring
 
 ```bash

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -51,14 +51,13 @@ export default function DashboardPage() {
         <div className="text-sm text-muted-foreground mb-6">
           Agent and admin accounts are created by an administrator with
           scripts/create_user.py (self-registration only creates viewers).
-          Then log in via POST /auth/login.
         </div>
-        <button
-          onClick={handleLogout}
-          className="inline-block text-sm font-medium text-red-600 hover:underline"
+        <Link
+          href="/login"
+          className="inline-block bg-blue-600 text-white px-4 py-2 rounded font-medium hover:bg-blue-700"
         >
-          Logout
-        </button>
+          Log in
+        </Link>
       </div>
     );
   }
