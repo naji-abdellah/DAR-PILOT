@@ -233,7 +233,9 @@ darpilot/
 │   ├── rag.py         # RAG pipeline (chunk, embed, search)
 │   └── scam_detector.py # Rule-based + ML scam detection
 ├── prompts/           # Versioned prompt files
-│   └── agent_system_v1.txt
+│   ├── agent_system_v1.txt
+│   ├── agent_system_v2.txt  # neutral tool-call marker
+│   └── agent_system_v3.txt  # in use: no promises of contact
 ├── data/              # Synthetic data generator
 │   └── generate_listings.py
 ├── tests/             # Pytest test suites

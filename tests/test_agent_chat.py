@@ -364,3 +364,9 @@ def test_pii_vault_round_trip():
     assert redacted == "[EMAIL_1], [PHONE_1], [EMAIL_1], [EMAIL_2]"
     assert vault.restore(redacted) == text
     assert vault.restore("[EMAIL_9] stays") == "[EMAIL_9] stays"
+
+
+def test_system_prompt_forbids_promising_contact():
+    """No email/SMS/call is sent: the agent must not promise one (prompt v3)."""
+    prompt = Agent(llm_client=FakeLLMClient())._build_system_prompt()
+    assert "Never promise actions this system does not perform" in prompt

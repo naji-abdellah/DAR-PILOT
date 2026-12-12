@@ -30,7 +30,7 @@ MAX_ITERATIONS = 5
 # the working directory is.
 SYSTEM_PROMPT_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "prompts", "agent_system_v2.txt",
+    "prompts", "agent_system_v3.txt",
 )
 
 # Code-block label the LLM uses for tool calls. Deliberately a made-up word:
