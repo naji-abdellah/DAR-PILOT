@@ -105,7 +105,7 @@ An AI assistant for a (fictional) Moroccan real-estate agency. It answers questi
 - [x] **M8.1** Fix `requirements.txt`: add `PyJWT`, `scikit-learn`, `email-validator`; remove unused `python-jose`, `passlib`.
 - [x] **M8.2** Fix CI paths: run from repo root, not `./backend`.
 - [x] **M8.3** Fix `.env.example`: point to project DB path, set `DARPILOT_CORS_ORIGINS` to `http://localhost:3000`.
-- [ ] **M8.4** Fix Bandit/Semgrep CI: remove `|| true` / `continue-on-error` so findings fail the build.
+- [x] **M8.4** Fix Bandit/Semgrep CI: remove `|| true` / `continue-on-error` so findings fail the build.
 - [x] **M8.5** Add frontend login form and assistant chat UI (main feature).
 
 ## M9: Honest red-team suite
