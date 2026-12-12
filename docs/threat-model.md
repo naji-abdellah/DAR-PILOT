@@ -32,7 +32,8 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
    - Agent dashboard for managing visits and interacting with the assistant.
 2. **Backend API (FastAPI):**
    - Public routes: `GET /listings`, `POST /leads`, `POST /visits`, `POST /ask`.
-   - Authenticated routes: `POST /agent/chat` (LLM tool-calling), `/admin/users`, `POST /security/blocked-prompt`, `POST /security/ai-error`.
+   - Authenticated routes: `POST /agent/chat` (LLM tool-calling), `/admin/users`.
+   - Admin-only routes: `POST /security/blocked-prompt`, `POST /security/ai-error` (manual test alerts to n8n).
 3. **RAG Pipeline & Vector Store (SQLite):**
    - Ingestion of synthetic listing descriptions (potential injection payload carrier).
    - Retrieval queries embedding user questions and listing chunks.
@@ -70,6 +71,7 @@ This document outlines the threat model for DarPilot, a fictional real-estate AI
 | 13 | **LLM Provider Outage / Key Rotation** | **Availability** | **PARTIAL** | • ResilientLLMClient: Gemini → OpenRouter → Fake fallback chain (M4)<br>• 429/503 exponential backoff with jitter (M4)<br>• n8n error workflow alerts on AI service failure (M5) |
 | 14 | **Data Poisoning via Synthetic Listings** | **Integrity** | **MITIGATED** | • Synthetic data only — no real user data in training/embeddings (M1-M5)<br>• Duplicate/near-duplicate detection in scam scanner (M5)<br>• Embeddings recomputed on index rebuild (M3) |
 | 15 | **Agent Chat Abused for Privileged Actions or Quota Burning** | **Elevation of Privilege / DoS** | **MITIGATED** | • `POST /agent/chat` requires login; anonymous chat is out of scope by design (M8.5)<br>• Tools chosen per role on the server: viewers get `search_listings`, `create_lead`, `escalate_to_human` only; the LLM is never told about other tools, and a requested tool outside the role is refused and logged as `tool_forbidden_for_role` (M8.5)<br>• `book_visit` (staff only) still requires human approval (M4)<br>• Per-user rate limit (default 10/min, `DARPILOT_CHAT_RATE_LIMIT`) (M8.5)<br>• Response returns tool name/success/error only, never raw tool data (M8.5) |
+| 16 | **Fake or Flooded Security Alerts** | **Spoofing / DoS** | **MITIGATED** | • The request body of `/security/*` chooses `user_id`, `ip` and `payload`, so any user could blame someone else or flood the n8n alert channel<br>• Admin only (`require_role("admin")`); viewers and agents get 403<br>• Field sizes capped (payload 2000, error 1000 characters); rate limited (`DARPILOT_SECURITY_RATE_LIMIT`)<br>• Each manual alert is audited as `security_alert_sent` with the admin's id, without the payload |
 
 **Decision (M8.5): chat is logged-in only.** Every tool call and blocked prompt is then tied to a real user id, per-user limits protect the free LLM quota better than per-IP limits, and one role check per tool is simple to test. Trade-off: buyers must register (as viewers) before chatting. A guest role with search only can be added later.
 
