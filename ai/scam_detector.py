@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import pickle
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -112,13 +111,14 @@ def detect_duplicate_content(listing: Dict[str, Any], all_listings: List[Dict[st
     if not desc or len(desc) < 20:
         return signals
     
-    # Hash-based exact duplicate detection
-    desc_hash = hashlib.md5(desc.encode()).hexdigest()[:16]
+    # Hash-based exact duplicate detection (a fingerprint, not a security
+    # use; SHA-256 rather than MD5 so scanners need no exception).
+    desc_hash = hashlib.sha256(desc.encode()).hexdigest()
     for other in all_listings:
         if other.get("id") == listing.get("id"):
             continue
         other_desc = other.get("description", "").strip().lower()
-        if other_desc and hashlib.md5(other_desc.encode()).hexdigest()[:16] == desc_hash:
+        if other_desc and hashlib.sha256(other_desc.encode()).hexdigest() == desc_hash:
             signals.append(ScamSignal(
                 rule_name="duplicate_description",
                 severity="high",
@@ -320,29 +320,9 @@ class ScamDetectorML:
         
         return float(normalized_score), bool(is_anomaly)
     
-    def save(self, path: str) -> None:
-        """Save model to disk."""
-        with open(path, "wb") as f:
-            pickle.dump({
-                "vectorizer": self.vectorizer,
-                "scaler": self.scaler,
-                "model": self.model,
-                "feature_names": self.feature_names,
-                "is_trained": self.is_trained,
-            }, f)
-    
-    @classmethod
-    def load(cls, path: str) -> "ScamDetectorML":
-        """Load model from disk."""
-        detector = cls()
-        with open(path, "rb") as f:
-            data = pickle.load(f)
-        detector.vectorizer = data["vectorizer"]
-        detector.scaler = data["scaler"]
-        detector.model = data["model"]
-        detector.feature_names = data["feature_names"]
-        detector.is_trained = data["is_trained"]
-        return detector
+    # No save()/load(): the model is retrained in memory from the listings at
+    # startup. Loading a pickled model would run any code hidden in the file,
+    # so there is deliberately no way to load one.
 
 
 # ── Main Detection Function ──────────────────────────────────────────────

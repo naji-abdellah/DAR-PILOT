@@ -48,10 +48,16 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
-      - name: Run Bandit (SAST)
+      # Bandit runs twice: a full JSON report of every finding (LOW included,
+      # e.g. `random` used for synthetic data), then a gate that fails the
+      # build on MEDIUM or HIGH severity with MEDIUM or HIGH confidence.
+      - name: Bandit report (all findings)
         if: success() || failure()
-        run: bandit -r backend/ ai/ -f json -o bandit-report.json || true
-        continue-on-error: true
+        run: bandit -r backend/ ai/ -f json -o bandit-report.json --exit-zero
+
+      - name: Bandit gate (fail on medium+)
+        if: success() || failure()
+        run: bandit -r backend/ ai/ --severity-level medium --confidence-level medium
 
       - name: Upload Bandit report
         if: always()
@@ -60,10 +66,10 @@ jobs:
           name: bandit-report
           path: bandit-report.json
 
-      - name: Run Semgrep (SAST)
+      # --error: exit 1 when there is any finding (the report is still written).
+      - name: Run Semgrep (SAST, fails on findings)
         if: success() || failure()
-        run: pipx run semgrep --config=auto --json --output=semgrep-report.json backend/ ai/ || true
-        continue-on-error: true
+        run: pipx run semgrep --config=auto --error --json --output=semgrep-report.json backend/ ai/
 
       - name: Upload Semgrep report
         if: always()
